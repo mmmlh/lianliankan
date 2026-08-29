@@ -1,0 +1,24 @@
+import type { NextFunction, Request, Response } from 'express';
+import { AuthError, AuthService } from '../app/auth-service.js';
+import { failure, success } from '../../../shared/http/api-response.js';
+
+export class AuthController {
+  public constructor(private readonly auth: AuthService) {}
+
+  async login(request: Request, response: Response, next: NextFunction): Promise<void> {
+    try {
+      const { email, password } = request.body as { email?: unknown; password?: unknown };
+      if (typeof email !== 'string' || typeof password !== 'string') {
+        response.status(400).json(failure('AUTH_INVALID_REQUEST', 'Email and password are required'));
+        return;
+      }
+      response.status(200).json(success(await this.auth.login(email, password)));
+    } catch (error: unknown) {
+      if (error instanceof AuthError) {
+        response.status(401).json(failure(error.code, error.message));
+        return;
+      }
+      next(error);
+    }
+  }
+}
