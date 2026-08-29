@@ -44,6 +44,29 @@ npm run dev:frontend
 4. 在一个窗口点击一对可连接的相同图案，另一窗口应看到对手进度变化。
 5. 清空棋盘后，双方收到服务端结算结果；刷新或短暂断线后点击“同步状态”可恢复 Redis 中的对局。
 
+## Rocky Linux 服务器部署
+
+服务器需要安装 Docker Engine 和 Compose Plugin。项目已提供 `docker-compose.server.yml`，会把 MySQL/Redis 留在 Compose 内网，只通过前端 Nginx 暴露 `80` 端口。
+
+```bash
+mkdir -p /opt/lianliankan
+cd /opt/lianliankan
+git clone https://github.com/mmmlh/lianliankan.git .
+cp .env.example .env
+vi .env
+```
+
+将 `.env` 中的 `JWT_SECRET` 换成随机长字符串，然后启动生产 Compose：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.server.yml exec -T backend npx prisma migrate deploy --schema prisma/schema.prisma
+docker compose -f docker-compose.yml -f docker-compose.server.yml exec -T backend npx tsx prisma/seed.ts
+curl http://127.0.0.1/health
+```
+
+浏览器访问 `http://101.43.68.231`。云平台安全组只开放 `80/tcp` 和 SSH 管理端口 `22/tcp`；不要开放 MySQL `3307` 或 Redis `6379`。更新版本时执行 `git pull` 后重新运行 `docker compose ... up -d --build`。
+
 ## 测试与构建
 
 ```powershell
@@ -60,6 +83,7 @@ npm run build
 HTTP 使用 `/api/v1` 前缀：
 
 - `POST /auth/login`
+- `POST /auth/register`
 - `POST /matchmaking/join`
 - `GET /matchmaking/status`
 - `POST /matchmaking/leave`

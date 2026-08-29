@@ -24,6 +24,19 @@ async function handleLogin(email: string, password: string): Promise<void> {
   }
 }
 
+async function handleRegister(email: string, password: string, displayName: string): Promise<void> {
+  loginLoading.value = true;
+  loginError.value = '';
+  try {
+    await auth.signUp(email, password, displayName);
+    await match.join(auth.token);
+  } catch (error: unknown) {
+    loginError.value = error instanceof Error ? error.message : '注册失败';
+  } finally {
+    loginLoading.value = false;
+  }
+}
+
 async function joinMatch(): Promise<void> {
   await match.join(auth.token);
 }
@@ -52,6 +65,7 @@ function signOut(): void {
       v-if="!auth.token"
       :error-message="loginError"
       :loading="loginLoading"
+      @register="handleRegister"
       @submit="handleLogin"
     />
     <GameView

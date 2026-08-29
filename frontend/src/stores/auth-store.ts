@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import { login } from '../api/auth-api.js';
+import { login, register } from '../api/auth-api.js';
 import type { User } from '../types/api.js';
 
 const tokenKey = 'link-duel-token';
@@ -13,10 +13,19 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function signIn(email: string, password: string): Promise<void> {
     const result = await login(email, password);
-    token.value = result.token;
-    user.value = result.user;
-    localStorage.setItem(tokenKey, result.token);
-    localStorage.setItem(userKey, JSON.stringify(result.user));
+    applySession(result.token, result.user);
+  }
+
+  async function signUp(email: string, password: string, displayName: string): Promise<void> {
+    const result = await register(email, password, displayName);
+    applySession(result.token, result.user);
+  }
+
+  function applySession(nextToken: string, nextUser: User): void {
+    token.value = nextToken;
+    user.value = nextUser;
+    localStorage.setItem(tokenKey, nextToken);
+    localStorage.setItem(userKey, JSON.stringify(nextUser));
     errorMessage.value = '';
   }
 
@@ -27,5 +36,5 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem(userKey);
   }
 
-  return { token, user, errorMessage, signIn, signOut };
+  return { token, user, errorMessage, signIn, signUp, signOut };
 });

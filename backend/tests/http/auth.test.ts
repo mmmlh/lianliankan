@@ -43,3 +43,29 @@ describe('POST /api/v1/auth/login', () => {
     expect(response.body.error.code).toBe('AUTH_INVALID_CREDENTIALS');
   });
 });
+
+describe('POST /api/v1/auth/register', () => {
+  it('creates a user and returns a token', async () => {
+    const response = await request(createTestApp())
+      .post('/api/v1/auth/register')
+      .send({ email: 'new@example.com', password: 'Strong123!', displayName: 'New Player' });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({
+      data: {
+        token: 'signed-token',
+        user: { email: 'new@example.com', displayName: 'New Player' },
+      },
+      error: null,
+    });
+  });
+
+  it('returns conflict for an existing email', async () => {
+    const response = await request(createTestApp())
+      .post('/api/v1/auth/register')
+      .send({ email: 'PLAYER_A@example.com', password: 'Strong123!', displayName: 'Duplicate' });
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('AUTH_EMAIL_EXISTS');
+  });
+});

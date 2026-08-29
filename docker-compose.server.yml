@@ -1,0 +1,33 @@
+services:
+  mysql:
+    ports: !reset []
+
+  redis:
+    ports: !reset []
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      DATABASE_URL: mysql://linkduel:linkduel@mysql:3306/link_duel
+      SHADOW_DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD:-root-linkduel}@mysql:3306/prisma_migrate_shadow
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      BACKEND_PORT: 3000
+    expose:
+      - "3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "80:80"
+    depends_on:
+      - backend

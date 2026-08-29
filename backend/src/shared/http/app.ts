@@ -35,6 +35,7 @@ export function createApp(dependencies: AppDependencies): Express {
     response.status(200).json({ status: 'ok' });
   });
   app.post('/api/v1/auth/login', (request, response, next) => authController.login(request, response, next));
+  app.post('/api/v1/auth/register', (request, response, next) => authController.register(request, response, next));
   if (dependencies.verifyToken && dependencies.matchmaking) {
     const authenticate = createAuthMiddleware(dependencies.verifyToken);
     app.post('/api/v1/matchmaking/join', authenticate, async (request, response, next) => {

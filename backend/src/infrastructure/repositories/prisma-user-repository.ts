@@ -15,6 +15,10 @@ function toUser(user: { id: string; email: string; passwordHash: string; display
 export class PrismaUserRepository implements UserRepository {
   public constructor(private readonly prisma: PrismaClient) {}
 
+  async create(user: User): Promise<void> {
+    await this.prisma.user.create({ data: user });
+  }
+
   async findByEmail(email: string): Promise<User | null> {
     const user = await this.prisma.user.findUnique({ where: { email } });
     return user ? toUser(user) : null;

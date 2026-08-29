@@ -1,6 +1,6 @@
 import type { ApiResponse } from '../types/api.js';
 
-const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api/v1';
+const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
 export class ApiError extends Error {
   public constructor(public readonly code: string, message: string, public readonly status: number) {

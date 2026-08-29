@@ -7,3 +7,10 @@ export function login(email: string, password: string): Promise<LoginResult> {
     body: JSON.stringify({ email, password }),
   });
 }
+
+export function register(email: string, password: string, displayName: string): Promise<LoginResult> {
+  return request<LoginResult>('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email, password, displayName }),
+  });
+}
