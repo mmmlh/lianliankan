@@ -1,5 +1,8 @@
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
+import { config } from 'dotenv';
+
+config({ path: '../.env' });
 
 const prisma = new PrismaClient();
 

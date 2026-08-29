@@ -17,6 +17,7 @@
 Copy-Item .env.example .env
 npm install
 docker compose up -d mysql redis
+docker compose exec -T mysql mysql -uroot -proot-linkduel -e "CREATE DATABASE IF NOT EXISTS prisma_migrate_shadow;"
 npm run db:migrate -- --name init
 npm run db:seed
 ```
@@ -52,7 +53,7 @@ npm run typecheck
 npm run build
 ```
 
-如果 Docker Desktop 未启动，MySQL/Redis 健康检查和数据库迁移无法执行，但纯领域、服务、HTTP、Socket 和前端测试仍可运行。
+本项目将容器 MySQL 映射到宿主机 `3307`，避免与 Windows 上常见的 MySQL 服务占用 `3306` 冲突。若 Docker Desktop 未启动，MySQL/Redis 健康检查和数据库迁移无法执行，但纯领域、服务、HTTP、Socket 和前端测试仍可运行。
 
 ## 接口概要
 

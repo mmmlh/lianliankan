@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import { config } from 'dotenv';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { createApp } from './shared/http/app.js';
@@ -20,6 +20,8 @@ import { GameSessionService } from './modules/game/app/game-session-service.js';
 import { MatchmakingService } from './modules/matchmaking/app/matchmaking-service.js';
 import { RoomService } from './modules/room/app/room-service.js';
 import { SettlementService } from './modules/settlement/app/settlement-service.js';
+
+config({ path: '../.env' });
 
 const symbols = ['🍎', '🍋', '🍇', '🍉', '🍒', '🥝', '🥕', '🌽', '🍄', '⭐', '🌙', '☀️', '🌈', '🔥', '❄️', '🎈', '🎲', '🚀'];
 const env = loadProcessEnv();

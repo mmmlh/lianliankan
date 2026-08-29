@@ -100,4 +100,19 @@ describe('GameSessionService.ready', () => {
     await expect(service.ready('user-1', 'room-1')).resolves.toMatchObject({ status: 'READY' });
     await expect(service.ready('user-2', 'room-1')).resolves.toMatchObject({ status: 'PLAYING' });
   });
+
+  it('serializes concurrent ready requests so both players enter the game', async () => {
+    const readyState = { ...state, status: 'READY' as const };
+    const store = new InMemoryGameStateStore();
+    await store.save('match-1', readyState, 60);
+    const service = createService(store);
+
+    const results = await Promise.all([
+      service.ready('user-1', 'room-1'),
+      service.ready('user-2', 'room-1'),
+    ]);
+
+    expect(results.map((result) => result.status).sort()).toEqual(['PLAYING', 'READY']);
+    await expect(service.resync('user-1', 'room-1')).resolves.toMatchObject({ status: 'PLAYING' });
+  });
 });

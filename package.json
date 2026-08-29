@@ -15,7 +15,7 @@
     "build": "npm run build:backend && npm run build:frontend",
     "build:backend": "npm --workspace backend run build",
     "build:frontend": "npm --workspace frontend run build",
-    "db:migrate": "npm --workspace backend run db:migrate",
+    "db:migrate": "npm --workspace backend run db:migrate --",
     "db:seed": "npm --workspace backend run db:seed",
     "dev:backend": "npm --workspace backend run dev",
     "dev:frontend": "npm --workspace frontend run dev"

@@ -50,28 +50,50 @@ function isSamePosition(first: Position, second: Position): boolean {
 }
 
 export class GameSessionService {
+  private readonly locks = new Map<string, Promise<void>>();
+
   public constructor(private readonly dependencies: GameSessionDependencies) {}
+
+  private async withMatchLock<T>(matchId: string, action: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(matchId) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.locks.set(matchId, current);
+    await previous;
+    try {
+      return await action();
+    } finally {
+      release();
+      if (this.locks.get(matchId) === current) {
+        this.locks.delete(matchId);
+      }
+    }
+  }
 
   async ready(userId: string, roomId: string): Promise<GameState> {
     const room = await this.dependencies.rooms.findById(roomId);
     if (!room || !room.playerIds.includes(userId)) {
       throw new GameSessionError('GAME_FORBIDDEN', 'User is not a member of this room');
     }
-    const state = await this.dependencies.states.get(room.matchId);
-    if (!state || state.roomId !== roomId || state.status === 'FINISHED' || state.status === 'ABORTED') {
-      throw new GameSessionError('GAME_NOT_READY', 'Game cannot be readied');
-    }
-    const readyPlayers = state.readyPlayers ?? [];
-    if (!readyPlayers.includes(userId)) {
-      readyPlayers.push(userId);
-    }
-    state.readyPlayers = readyPlayers;
-    if (room.playerIds.every((playerId) => readyPlayers.includes(playerId))) {
-      state.status = 'PLAYING';
-    }
-    state.updatedAt = this.dependencies.now().toISOString();
-    await this.dependencies.states.save(state.matchId, state, 60 * 60);
-    return state;
+    return this.withMatchLock(room.matchId, async () => {
+      const state = await this.dependencies.states.get(room.matchId);
+      if (!state || state.roomId !== roomId || state.status === 'FINISHED' || state.status === 'ABORTED') {
+        throw new GameSessionError('GAME_NOT_READY', 'Game cannot be readied');
+      }
+      const readyPlayers = state.readyPlayers ?? [];
+      if (!readyPlayers.includes(userId)) {
+        readyPlayers.push(userId);
+      }
+      state.readyPlayers = readyPlayers;
+      if (room.playerIds.every((playerId) => readyPlayers.includes(playerId))) {
+        state.status = 'PLAYING';
+      }
+      state.updatedAt = this.dependencies.now().toISOString();
+      await this.dependencies.states.save(state.matchId, state, 60 * 60);
+      return state;
+    });
   }
 
   async resync(userId: string, roomId: string): Promise<GameState> {
@@ -91,51 +113,52 @@ export class GameSessionService {
     if (!room || !room.playerIds.includes(userId)) {
       throw new GameSessionError('GAME_FORBIDDEN', 'User is not a member of this room');
     }
+    return this.withMatchLock(room.matchId, async () => {
+      const state = await this.dependencies.states.get(room.matchId);
+      if (!state || state.roomId !== roomId || state.status !== 'PLAYING') {
+        throw new GameSessionError('GAME_NOT_PLAYING', 'Game is not available');
+      }
 
-    const state = await this.dependencies.states.get(room.matchId);
-    if (!state || state.roomId !== roomId || state.status !== 'PLAYING') {
-      throw new GameSessionError('GAME_NOT_PLAYING', 'Game is not available');
-    }
+      const player = state.players[userId];
+      if (!player || !isPositionValid(state, position) || state.board.cells[position.row][position.column] === null) {
+        return {
+          kind: 'move-rejected',
+          state,
+          code: 'GAME_INVALID_POSITION',
+          message: 'Position is not available',
+        };
+      }
 
-    const player = state.players[userId];
-    if (!player || !isPositionValid(state, position) || state.board.cells[position.row][position.column] === null) {
-      return {
-        kind: 'move-rejected',
-        state,
-        code: 'GAME_INVALID_POSITION',
-        message: 'Position is not available',
-      };
-    }
+      if (player.selected === null) {
+        player.selected = position;
+        state.updatedAt = this.dependencies.now().toISOString();
+        await this.dependencies.states.save(state.matchId, state, 60 * 60);
+        return { kind: 'selection-updated', state };
+      }
 
-    if (player.selected === null) {
-      player.selected = position;
+      const first = player.selected;
+      player.selected = null;
+      const move = isSamePosition(first, position) ? null : applyMove(state.board, first, position);
+      if (!move) {
+        state.updatedAt = this.dependencies.now().toISOString();
+        await this.dependencies.states.save(state.matchId, state, 60 * 60);
+        return {
+          kind: 'move-rejected',
+          state,
+          code: 'GAME_INVALID_MOVE',
+          message: 'Selected cells cannot be connected with at most two turns',
+        };
+      }
+
+      state.board = move.board;
+      player.score += 1;
       state.updatedAt = this.dependencies.now().toISOString();
       await this.dependencies.states.save(state.matchId, state, 60 * 60);
-      return { kind: 'selection-updated', state };
-    }
-
-    const first = player.selected;
-    player.selected = null;
-    const move = isSamePosition(first, position) ? null : applyMove(state.board, first, position);
-    if (!move) {
-      state.updatedAt = this.dependencies.now().toISOString();
-      await this.dependencies.states.save(state.matchId, state, 60 * 60);
       return {
-        kind: 'move-rejected',
+        kind: 'move-accepted',
         state,
-        code: 'GAME_INVALID_MOVE',
-        message: 'Selected cells cannot be connected with at most two turns',
+        move: { first, second: position, turns: move.turns },
       };
-    }
-
-    state.board = move.board;
-    player.score += 1;
-    state.updatedAt = this.dependencies.now().toISOString();
-    await this.dependencies.states.save(state.matchId, state, 60 * 60);
-    return {
-      kind: 'move-accepted',
-      state,
-      move: { first, second: position, turns: move.turns },
-    };
+    });
   }
 }
