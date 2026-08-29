@@ -14,6 +14,7 @@ export type GameState = {
   board: Board;
   players: Record<string, PlayerGameState>;
   status: MatchStatus;
+  readyPlayers?: string[];
   updatedAt: string;
   settlementApplied: boolean;
 };

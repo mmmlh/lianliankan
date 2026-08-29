@@ -3,6 +3,7 @@ import type { GameStateStore } from '../../game/ports/game-state-store.js';
 import type { Match } from '../domain/match.js';
 import type { MatchRepository } from '../ports/match-repository.js';
 import type { MatchmakingQueue } from '../ports/matchmaking-queue.js';
+import type { MatchmakingResultStore } from '../ports/matchmaking-result-store.js';
 import type { RoomRepository } from '../../room/ports/room-repository.js';
 import type { GameState } from '../../game/domain/game-state.js';
 import type { Room } from '../../room/domain/room.js';
@@ -12,6 +13,7 @@ export type MatchmakingDependencies = {
   matches: MatchRepository;
   rooms: RoomRepository;
   states: GameStateStore;
+  results?: MatchmakingResultStore;
   createBoard: () => Board;
   nextId: () => string;
   now: () => Date;
@@ -57,6 +59,7 @@ export class MatchmakingService {
         [userId]: { userId, score: 0, connected: true, selected: null },
       },
       status: 'READY',
+      readyPlayers: [],
       updatedAt: now.toISOString(),
       settlementApplied: false,
     };
@@ -64,7 +67,17 @@ export class MatchmakingService {
     await this.dependencies.matches.create(match);
     await this.dependencies.rooms.create(room);
     await this.dependencies.states.save(matchId, state, 60 * 60);
+    if (this.dependencies.results) {
+      const result = { roomId, matchId };
+      await this.dependencies.results.setForUser(opponentId, result);
+      await this.dependencies.results.setForUser(userId, result);
+    }
     return { status: 'matched', roomId, matchId };
+  }
+
+  async status(userId: string): Promise<MatchmakingResult | { status: 'waiting' }> {
+    const result = await this.dependencies.results?.getForUser(userId);
+    return result ? { status: 'matched', ...result } : { status: 'waiting' };
   }
 
   async leave(userId: string): Promise<void> {

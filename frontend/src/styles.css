@@ -1,0 +1,62 @@
+:root {
+  color: #f8fafc;
+  background: #101827;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; background: radial-gradient(circle at top right, #263b63, #101827 45%); }
+button, input { font: inherit; }
+button { cursor: pointer; }
+.app-shell { width: min(100% - 32px, 1040px); margin: 0 auto; padding: 32px 0 64px; }
+.app-header, .game-heading, .board-toolbar, .button-row, .score-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.app-header { margin-bottom: 48px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(2rem, 6vw, 4rem); letter-spacing: -0.06em; }
+h2 { font-size: clamp(1.6rem, 4vw, 2.8rem); letter-spacing: -0.04em; }
+.eyebrow { color: #64e6c2; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.18em; text-transform: uppercase; }
+.muted, .hint { color: #a8b4c7; line-height: 1.6; }
+.panel, .opponent-card, .result-panel { border: 1px solid rgba(174, 196, 230, 0.18); border-radius: 24px; background: rgba(20, 32, 53, 0.8); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.2); }
+.auth-panel, .matchmaking-panel { width: min(100%, 520px); margin: 0 auto; padding: clamp(24px, 5vw, 48px); }
+.panel-heading { display: grid; gap: 12px; margin-bottom: 32px; }
+.form-stack { display: grid; gap: 18px; }
+label { display: grid; gap: 8px; color: #dbe6f8; font-size: 0.9rem; font-weight: 700; }
+input { width: 100%; border: 1px solid #354967; border-radius: 12px; padding: 13px 14px; color: #f8fafc; background: #111c2e; outline: none; }
+input:focus { border-color: #64e6c2; box-shadow: 0 0 0 3px rgba(100, 230, 194, 0.14); }
+.primary-button, .secondary-button, .ghost-button { border: 0; border-radius: 12px; padding: 12px 18px; font-weight: 800; transition: transform 0.2s, opacity 0.2s; }
+.primary-button { color: #08251f; background: #64e6c2; }
+.secondary-button { color: #f8fafc; background: #263b63; }
+.ghost-button { color: #c6d2e5; background: transparent; border: 1px solid #354967; }
+button:hover:not(:disabled) { transform: translateY(-1px); }
+button:disabled { cursor: wait; opacity: 0.55; }
+.hint { margin-top: 24px; font-size: 0.8rem; }
+.error-text { color: #ff9b9b; line-height: 1.5; }
+.matchmaking-panel { text-align: center; }
+.matchmaking-panel > * + * { margin-top: 16px; }
+.match-orb { width: 112px; height: 112px; margin: 0 auto 32px; border-radius: 50%; background: linear-gradient(145deg, #64e6c2, #4778ff); box-shadow: 0 0 0 14px rgba(100, 230, 194, 0.06), 0 0 70px rgba(100, 230, 194, 0.3); }
+.match-orb.searching { animation: pulse 1.5s ease-in-out infinite; }
+.button-row { justify-content: center; margin-top: 28px; }
+.game-layout { display: grid; gap: 20px; }
+.connection-banner { display: flex; align-items: center; gap: 8px; width: fit-content; border-radius: 999px; padding: 8px 12px; color: #b8c7db; background: rgba(34, 50, 78, 0.75); font-size: 0.8rem; }
+.connection-banner.connected { color: #8ff0d4; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.game-main { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 20px; align-items: start; }
+.board-panel { padding: clamp(16px, 4vw, 32px); }
+.board-toolbar { margin-bottom: 20px; color: #b8c7db; font-size: 0.9rem; }
+.game-board { display: grid; grid-template-columns: repeat(var(--board-size), minmax(0, 1fr)); gap: 8px; width: min(100%, 600px); margin: 0 auto; }
+.tile { aspect-ratio: 1; border: 1px solid rgba(255,255,255,0.18); border-radius: 12px; color: #f8fafc; background: linear-gradient(145deg, #2a4772, #1b2d4e); font-size: clamp(1.2rem, 5vw, 2.2rem); box-shadow: inset 0 -4px 0 rgba(0,0,0,0.12); }
+.tile.selected { border-color: #64e6c2; box-shadow: 0 0 0 3px rgba(100, 230, 194, 0.26); transform: translateY(-2px); }
+.tile:disabled { cursor: default; opacity: 0.08; background: #172238; }
+.opponent-card { display: grid; gap: 12px; padding: 20px; }
+.opponent-score { color: #64e6c2; font-size: 2.6rem; font-weight: 900; }
+.opponent-score span { color: #a8b4c7; font-size: 0.9rem; font-weight: 500; }
+.score-card { display: grid; gap: 4px; min-width: 110px; padding: 14px 18px; border-radius: 14px; background: rgba(100, 230, 194, 0.1); text-align: right; }
+.score-card span { color: #a8b4c7; font-size: 0.75rem; }
+.score-card strong { color: #64e6c2; font-size: 1.6rem; }
+.result-panel { padding: 24px; text-align: center; }
+.result-panel h2 { margin: 8px 0 16px; }
+.loading-copy { padding: 60px 0; text-align: center; }
+@keyframes pulse { 50% { transform: scale(1.08); opacity: 0.72; } }
+@media (max-width: 720px) { .app-shell { padding-top: 20px; } .app-header { margin-bottom: 32px; } .game-main { grid-template-columns: 1fr; } .opponent-card { grid-template-columns: 1fr auto; align-items: center; } .opponent-card .muted { grid-column: 1 / -1; } }

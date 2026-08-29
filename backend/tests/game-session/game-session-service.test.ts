@@ -89,3 +89,15 @@ describe('GameSessionService.select', () => {
     expect(result.state.players['user-1'].score).toBe(0);
   });
 });
+
+describe('GameSessionService.ready', () => {
+  it('starts the game only after both room members are ready', async () => {
+    const readyState = { ...state, status: 'READY' as const };
+    const store = new InMemoryGameStateStore();
+    await store.save('match-1', readyState, 60);
+    const service = createService(store);
+
+    await expect(service.ready('user-1', 'room-1')).resolves.toMatchObject({ status: 'READY' });
+    await expect(service.ready('user-2', 'room-1')).resolves.toMatchObject({ status: 'PLAYING' });
+  });
+});

@@ -7,6 +7,7 @@ import type { GameState } from '../../src/modules/game/domain/game-state.js';
 import type { Room } from '../../src/modules/room/domain/room.js';
 import type { RoomRepository } from '../../src/modules/room/ports/room-repository.js';
 import { InMemoryGameStateStore } from '../support/in-memory-repositories.js';
+import type { SettlementResult } from '../../src/modules/settlement/domain/settlement.js';
 
 const state: GameState = {
   matchId: 'match-1',
@@ -48,9 +49,23 @@ async function startServer() {
   const states = new InMemoryGameStateStore();
   await states.save('match-1', state, 60);
   const game = new GameSessionService({ rooms: new Rooms(), states, now: () => new Date() });
+  const settlementResult: SettlementResult = {
+    matchId: 'match-1',
+    winnerId: 'user-1',
+    scores: { 'user-1': 1, 'user-2': 0 },
+    reason: 'BOARD_CLEARED',
+  };
+  const settlement = {
+    calls: 0,
+    async finish(): Promise<SettlementResult> {
+      settlement.calls += 1;
+      return settlementResult;
+    },
+  };
   httpServer = createServer();
   createSocketServer(httpServer, {
     game,
+    settlement,
     verifyToken: (token) => String(token),
   });
   await new Promise<void>((resolve) => httpServer!.listen(0, resolve));
@@ -58,7 +73,7 @@ async function startServer() {
   if (!address || typeof address === 'string') {
     throw new Error('Test server did not bind to a port');
   }
-  return `http://localhost:${address.port}`;
+  return { url: `http://localhost:${address.port}`, settlement };
 }
 
 afterEach(async () => {
@@ -70,7 +85,7 @@ afterEach(async () => {
 
 describe('Socket.IO realtime game', () => {
   it('sends the same state to both members and broadcasts an accepted move', async () => {
-    const url = await startServer();
+    const { url } = await startServer();
     const first = createClient(url, { auth: { token: 'user-1' }, transports: ['websocket'] });
     const second = createClient(url, { auth: { token: 'user-2' }, transports: ['websocket'] });
     clients = [first, second];
@@ -92,7 +107,7 @@ describe('Socket.IO realtime game', () => {
   });
 
   it('restores the latest state after a client reconnects', async () => {
-    const url = await startServer();
+    const { url } = await startServer();
     const first = createClient(url, { auth: { token: 'user-1' }, transports: ['websocket'] });
     clients = [first];
     await event(first, 'connect');
@@ -114,5 +129,31 @@ describe('Socket.IO realtime game', () => {
     await expect(restored).resolves.toMatchObject({
       state: { players: { 'user-1': { selected: { row: 0, column: 0 } } } },
     });
+  });
+
+  it('settles a cleared board once and broadcasts the result to both players', async () => {
+    const { url, settlement } = await startServer();
+    const first = createClient(url, { auth: { token: 'user-1' }, transports: ['websocket'] });
+    const second = createClient(url, { auth: { token: 'user-2' }, transports: ['websocket'] });
+    clients = [first, second];
+    await Promise.all([event(first, 'connect'), event(second, 'connect')]);
+
+    const firstState = event<{ state: GameState }>(first, 'game:state');
+    const secondState = event<{ state: GameState }>(second, 'game:state');
+    first.emit('room:ready', { roomId: 'room-1' });
+    second.emit('room:ready', { roomId: 'room-1' });
+    await Promise.all([firstState, secondState]);
+
+    const firstSelection = event<{ state: GameState }>(first, 'game:state');
+    first.emit('game:select', { roomId: 'room-1', position: { row: 0, column: 0 } });
+    await firstSelection;
+    const firstEnded = event<{ result: SettlementResult }>(first, 'game:ended');
+    const secondEnded = event<{ result: SettlementResult }>(second, 'game:ended');
+    first.emit('game:select', { roomId: 'room-1', position: { row: 1, column: 1 } });
+
+    const [firstResult, secondResult] = await Promise.all([firstEnded, secondEnded]);
+    expect(firstResult.result).toEqual(secondResult.result);
+    expect(firstResult.result.winnerId).toBe('user-1');
+    expect(settlement.calls).toBe(1);
   });
 });

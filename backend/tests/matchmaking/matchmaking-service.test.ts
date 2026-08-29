@@ -5,6 +5,7 @@ import type { GameStateStore } from '../../src/modules/game/ports/game-state-sto
 import type { Match } from '../../src/modules/matchmaking/domain/match.js';
 import type { MatchRepository } from '../../src/modules/matchmaking/ports/match-repository.js';
 import type { MatchmakingQueue } from '../../src/modules/matchmaking/ports/matchmaking-queue.js';
+import type { MatchmakingResult, MatchmakingResultStore } from '../../src/modules/matchmaking/ports/matchmaking-result-store.js';
 import type { Room } from '../../src/modules/room/domain/room.js';
 import type { RoomRepository } from '../../src/modules/room/ports/room-repository.js';
 import type { GameState } from '../../src/modules/game/domain/game-state.js';
@@ -71,6 +72,18 @@ class States implements GameStateStore {
   async delete(): Promise<void> {}
 }
 
+class Results implements MatchmakingResultStore {
+  readonly values = new Map<string, MatchmakingResult>();
+
+  async setForUser(userId: string, result: MatchmakingResult): Promise<void> {
+    this.values.set(userId, result);
+  }
+
+  async getForUser(userId: string): Promise<MatchmakingResult | null> {
+    return this.values.get(userId) ?? null;
+  }
+}
+
 const initialBoard: Board = {
   size: 2,
   cells: [['A', null], [null, 'A']],
@@ -104,6 +117,29 @@ describe('MatchmakingService', () => {
     expect([...rooms.values.values()][0].playerIds).toEqual(['user-1', 'user-2']);
     expect([...states.values.values()][0].board).toEqual(initialBoard);
     expect([...matches.values.values()][0].status).toBe('READY');
+  });
+
+  it('stores and exposes the same match result for both players', async () => {
+    const results = new Results();
+    const service = new MatchmakingService({
+      queue: new Queue(),
+      matches: new Matches(),
+      rooms: new Rooms(),
+      states: new States(),
+      results,
+      createBoard: () => initialBoard,
+      nextId: (() => {
+        const ids = ['match-2', 'room-2'];
+        return () => ids.shift()!;
+      })(),
+      now: () => new Date(),
+    });
+
+    await service.join('user-1');
+    await service.join('user-2');
+
+    await expect(service.status('user-1')).resolves.toEqual({ status: 'matched', roomId: 'room-2', matchId: 'match-2' });
+    await expect(service.status('user-2')).resolves.toEqual({ status: 'matched', roomId: 'room-2', matchId: 'match-2' });
   });
 
   it('removes a waiting player from the queue', async () => {

@@ -2,9 +2,12 @@ import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
 import type { Position } from '../../modules/game/domain/types.js';
 import type { GameSessionService, SelectResult } from '../../modules/game/app/game-session-service.js';
+import type { SettlementResult } from '../../modules/settlement/domain/settlement.js';
+import type { SettlementService } from '../../modules/settlement/app/settlement-service.js';
 
 export type SocketDependencies = {
-  game: Pick<GameSessionService, 'resync' | 'select'>;
+  game: Pick<GameSessionService, 'ready' | 'resync' | 'select'>;
+  settlement: Pick<SettlementService, 'finish'>;
   verifyToken: (token: unknown) => string;
 };
 
@@ -40,9 +43,13 @@ export function createSocketServer(httpServer: HttpServer, dependencies: SocketD
         return;
       }
       try {
-        const state = await dependencies.game.resync(userId, payload.roomId);
         await socket.join(payload.roomId);
-        socket.emit('game:state', { state });
+        const state = await dependencies.game.ready(userId, payload.roomId);
+        if (state.status === 'PLAYING') {
+          io.to(payload.roomId).emit('game:state', { state });
+        } else {
+          socket.emit('game:state', { state });
+        }
       } catch (error: unknown) {
         socket.emit('game:move-rejected', errorPayload(error));
       }
@@ -64,6 +71,10 @@ export function createSocketServer(httpServer: HttpServer, dependencies: SocketD
           socket.emit('game:move-accepted', event);
           socket.emit('game:state', { state: result.state });
           socket.to(payload.roomId).emit('game:opponent-move', event);
+          if (event.stateSummary.remainingCells === 0) {
+            const settlement: SettlementResult = await dependencies.settlement.finish(result.state.matchId, 'BOARD_CLEARED');
+            io.to(payload.roomId).emit('game:ended', { result: settlement });
+          }
           return;
         }
         socket.emit('game:move-rejected', { code: result.code, message: result.message });

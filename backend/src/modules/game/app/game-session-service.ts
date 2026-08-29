@@ -52,6 +52,28 @@ function isSamePosition(first: Position, second: Position): boolean {
 export class GameSessionService {
   public constructor(private readonly dependencies: GameSessionDependencies) {}
 
+  async ready(userId: string, roomId: string): Promise<GameState> {
+    const room = await this.dependencies.rooms.findById(roomId);
+    if (!room || !room.playerIds.includes(userId)) {
+      throw new GameSessionError('GAME_FORBIDDEN', 'User is not a member of this room');
+    }
+    const state = await this.dependencies.states.get(room.matchId);
+    if (!state || state.roomId !== roomId || state.status === 'FINISHED' || state.status === 'ABORTED') {
+      throw new GameSessionError('GAME_NOT_READY', 'Game cannot be readied');
+    }
+    const readyPlayers = state.readyPlayers ?? [];
+    if (!readyPlayers.includes(userId)) {
+      readyPlayers.push(userId);
+    }
+    state.readyPlayers = readyPlayers;
+    if (room.playerIds.every((playerId) => readyPlayers.includes(playerId))) {
+      state.status = 'PLAYING';
+    }
+    state.updatedAt = this.dependencies.now().toISOString();
+    await this.dependencies.states.save(state.matchId, state, 60 * 60);
+    return state;
+  }
+
   async resync(userId: string, roomId: string): Promise<GameState> {
     const room = await this.dependencies.rooms.findById(roomId);
     if (!room || !room.playerIds.includes(userId)) {
