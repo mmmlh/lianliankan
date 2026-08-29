@@ -47,6 +47,12 @@ npm run build
 
 The final local gate must also open two browser windows, log in as `player_a@example.com` and `player_b@example.com`, match them, perform a legal move, observe the opponent event, finish the game, and verify the leaderboard changes.
 
+## Execution Notes
+
+- 2026-08-29: Task 0 shell and Task 1 game engine are implemented locally.
+- 2026-08-29: Backend tests pass with 11 tests, frontend shell test passes, type checks pass, and both packages build successfully.
+- 2026-08-29: Docker health verification is pending because the local Docker Desktop Linux engine is not running; application code is not blocked for unit-test work.
+
 ## File Map
 
 ```text
@@ -77,23 +83,23 @@ prisma/                          # schema, migration, seed
 - Produces root scripts named `test:backend`, `test:frontend`, `typecheck`, `build`, `db:migrate`, and `db:seed`.
 - Produces environment variables `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `BACKEND_PORT`, and `VITE_API_BASE_URL`.
 
-- [ ] **Step 1: Create package and test configuration without application behavior.**
+- [x] **Step 1: Create package and test configuration without application behavior.**
 
 Use npm workspaces so the root commands can run backend and frontend checks consistently. Configure Vitest for both packages and TypeScript strict mode.
 
-- [ ] **Step 2: Add Docker Compose services and health checks.**
+- [x] **Step 2: Add Docker Compose services and health checks.**
 
 Expose MySQL on `3306` and Redis on `6379`, use named volumes, and define health checks so later integration tests can distinguish a stopped dependency from an application failure.
 
-- [ ] **Step 3: Add environment validation tests.**
+- [x] **Step 3: Add environment validation tests.**
 
 Create `backend/tests/shared/env.test.ts` and assert that missing `DATABASE_URL`, `REDIS_URL`, or `JWT_SECRET` produces a named configuration error, while a complete environment parses to typed values.
 
-- [ ] **Step 4: Run the shell checks locally.**
+- [x] **Step 4: Run the shell checks locally.**
 
 Run `npm install`, `npm run test:backend -- --run`, `npm run test:frontend -- --run`, and `npm run typecheck`. The environment test must initially fail before `env.ts` is implemented, then pass after the minimal parser is added.
 
-- [ ] **Step 5: Commit the project shell.**
+- [x] **Step 5: Commit the project shell.**
 
 ```text
 git add package.json tsconfig.json .env.example docker-compose.yml backend frontend .gitignore
@@ -121,31 +127,31 @@ git push
 
 The board uses zero-based positions. The path algorithm adds one empty virtual border around the board, permits at most two turns, and treats only `null` cells as passable between the selected endpoints.
 
-- [ ] **Step 1: Write failing board-generation tests.**
+- [x] **Step 1: Write failing board-generation tests.**
 
 Cover an even `6 × 6` board, paired symbol counts, deterministic output with an injected random function, and rejection of odd sizes or insufficient symbols.
 
-- [ ] **Step 2: Run only the board tests and verify the expected failure.**
+- [x] **Step 2: Run only the board tests and verify the expected failure.**
 
 Run `npm run test:backend -- tests/game/board-generator.test.ts --run`. The failure must identify the missing `createBoard` behavior rather than a test setup error.
 
-- [ ] **Step 3: Implement the minimum board generator.**
+- [x] **Step 3: Implement the minimum board generator.**
 
 Create shuffled symbol pairs, fill the requested cells, and preserve the injected random function for deterministic tests.
 
-- [ ] **Step 4: Write failing path tests.**
+- [x] **Step 4: Write failing path tests.**
 
 Cover same-row straight links, same-column links, one-turn links, two-turn links, blocked routes, more-than-two-turn routes, identical positions, mismatched symbols, removed cells, and routes that use the virtual outer border.
 
-- [ ] **Step 5: Implement and verify the path validator.**
+- [x] **Step 5: Implement and verify the path validator.**
 
 Use breadth-first exploration over `(row, column, direction, turns)` with a visited state that includes direction and turn count. Return the path result only when the endpoints contain the same non-null symbol.
 
-- [ ] **Step 6: Write failing move-application tests and implement them.**
+- [x] **Step 6: Write failing move-application tests and implement them.**
 
 Assert that a legal pair becomes `null`, an illegal pair leaves the board unchanged, and the returned turn count is available for the animation layer.
 
-- [ ] **Step 7: Run all backend unit tests and commit.**
+- [x] **Step 7: Run all backend unit tests and commit.**
 
 ```text
 npm run test:backend -- tests/game --run
@@ -474,4 +480,3 @@ The MVP is ready for review only when all of the following are true:
 - Disconnect and reconnect restore an unfinished game from Redis.
 - Settlement is recorded once in MySQL and leaderboard scores update once.
 - README, DESIGN.md, and AI_USAGE.md are complete and the recording clearly shows the required flow.
-
