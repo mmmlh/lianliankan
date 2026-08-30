@@ -1,6 +1,7 @@
 services:
   mysql:
-    ports: !reset []
+    ports: !override
+      - "127.0.0.1:3307:3306"
 
   redis:
     ports: !reset []
