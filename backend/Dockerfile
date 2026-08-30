@@ -9,6 +9,7 @@ RUN npm ci
 
 COPY backend backend
 COPY prisma prisma
+RUN npx prisma generate --schema prisma/schema.prisma
 RUN npm run build:backend
 
 ENV NODE_ENV=production
