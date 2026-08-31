@@ -6,6 +6,7 @@ import type { GameStateStore } from '../../src/modules/game/ports/game-state-sto
 import type { Room } from '../../src/modules/room/domain/room.js';
 import type { RoomRepository } from '../../src/modules/room/ports/room-repository.js';
 import { InMemoryGameStateStore } from '../support/in-memory-repositories.js';
+import { hasLegalMove } from '../../src/modules/game/domain/board-generator.js';
 
 const state: GameState = {
   matchId: 'match-1',
@@ -87,6 +88,34 @@ describe('GameSessionService.select', () => {
     expect(result.kind).toBe('move-rejected');
     expect(result.state.board).toEqual(state.board);
     expect(result.state.players['user-1'].score).toBe(0);
+  });
+});
+
+describe('GameSessionService.resync', () => {
+  it('repairs a deadlocked board before returning it', async () => {
+    const deadlockedState: GameState = {
+      ...state,
+      board: {
+        size: 6,
+        cells: [
+          [null, 'L', 'B', 'C', 'R', 'P'],
+          ['D', null, null, 'K', 'A', null],
+          [null, null, null, null, 'N', 'W'],
+          ['R', 'F', null, 'W', 'C', 'B'],
+          [null, 'A', 'S', 'N', 'P', 'F'],
+          [null, 'S', 'L', 'D', 'K', null],
+        ],
+      },
+    };
+    const store = new InMemoryGameStateStore();
+    await store.save('match-1', deadlockedState, 60);
+
+    const result = await createService(store).resync('user-1', 'room-1');
+
+    expect(hasLegalMove(result.board)).toBe(true);
+    expect(result.board.cells.flat().filter(Boolean).sort()).toEqual(
+      deadlockedState.board.cells.flat().filter(Boolean).sort(),
+    );
   });
 });
 

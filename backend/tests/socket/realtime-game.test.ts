@@ -102,8 +102,10 @@ describe('Socket.IO realtime game', () => {
     first.emit('game:select', { roomId: 'room-1', position: { row: 0, column: 0 } });
     await selection;
     const opponentMove = event<{ move: { turns: number } }>(second, 'game:opponent-move');
+    const opponentState = event<{ state: GameState }>(second, 'game:state');
     first.emit('game:select', { roomId: 'room-1', position: { row: 1, column: 1 } });
     await expect(opponentMove).resolves.toMatchObject({ move: { turns: 1 } });
+    await expect(opponentState).resolves.toMatchObject({ state: { board: { cells: [[null, null], [null, null]] } } });
   });
 
   it('restores the latest state after a client reconnects', async () => {

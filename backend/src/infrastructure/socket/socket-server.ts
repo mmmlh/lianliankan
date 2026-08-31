@@ -69,7 +69,7 @@ export function createSocketServer(httpServer: HttpServer, dependencies: SocketD
         if (result.kind === 'move-accepted') {
           const event = { move: result.move, stateSummary: stateSummary(result) };
           socket.emit('game:move-accepted', event);
-          socket.emit('game:state', { state: result.state });
+          io.to(payload.roomId).emit('game:state', { state: result.state });
           socket.to(payload.roomId).emit('game:opponent-move', event);
           if (event.stateSummary.remainingCells === 0) {
             const settlement: SettlementResult = await dependencies.settlement.finish(result.state.matchId, 'BOARD_CLEARED');
