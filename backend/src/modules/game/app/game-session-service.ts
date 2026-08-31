@@ -1,5 +1,4 @@
 import { applyMove } from '../domain/game-engine.js';
-import { hasLegalMove, reshuffleBoard } from '../domain/board-generator.js';
 import type { GameState } from '../domain/game-state.js';
 import type { Position } from '../domain/types.js';
 import type { GameStateStore } from '../ports/game-state-store.js';
@@ -9,7 +8,6 @@ type GameSessionDependencies = {
   rooms: RoomRepository;
   states: GameStateStore;
   now: () => Date;
-  random?: () => number;
 };
 
 type SelectionUpdated = {
@@ -107,11 +105,6 @@ export class GameSessionService {
     if (!state || state.roomId !== roomId) {
       throw new GameSessionError('GAME_NOT_FOUND', 'Game state does not exist');
     }
-    if (state.status === 'PLAYING' && state.board.cells.some((row) => row.some((cell) => cell !== null)) && !hasLegalMove(state.board)) {
-      state.board = reshuffleBoard(state.board, this.dependencies.random);
-      state.updatedAt = this.dependencies.now().toISOString();
-      await this.dependencies.states.save(state.matchId, state, 60 * 60);
-    }
     return state;
   }
 
@@ -158,9 +151,6 @@ export class GameSessionService {
       }
 
       state.board = move.board;
-      if (state.board.cells.some((row) => row.some((cell) => cell !== null)) && !hasLegalMove(state.board)) {
-        state.board = reshuffleBoard(state.board, this.dependencies.random);
-      }
       player.score += 1;
       state.updatedAt = this.dependencies.now().toISOString();
       await this.dependencies.states.save(state.matchId, state, 60 * 60);

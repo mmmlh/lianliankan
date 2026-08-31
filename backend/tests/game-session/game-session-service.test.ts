@@ -6,7 +6,6 @@ import type { GameStateStore } from '../../src/modules/game/ports/game-state-sto
 import type { Room } from '../../src/modules/room/domain/room.js';
 import type { RoomRepository } from '../../src/modules/room/ports/room-repository.js';
 import { InMemoryGameStateStore } from '../support/in-memory-repositories.js';
-import { hasLegalMove } from '../../src/modules/game/domain/board-generator.js';
 
 const state: GameState = {
   matchId: 'match-1',
@@ -74,6 +73,35 @@ describe('GameSessionService.select', () => {
     expect(result.state.players['user-2'].score).toBe(0);
   });
 
+  it('clears only the selected pair without changing other positions', async () => {
+    const moveState: GameState = {
+      ...state,
+      board: {
+        size: 4,
+        cells: [
+          ['A', null, null, 'A'],
+          ['B', null, 'C', null],
+          [null, 'B', null, 'C'],
+          [null, null, null, null],
+        ],
+      },
+    };
+    const store = new InMemoryGameStateStore();
+    await store.save('match-1', moveState, 60);
+    const service = createService(store);
+
+    await service.select('user-1', 'room-1', position(0, 0));
+    const result = await service.select('user-1', 'room-1', position(0, 3));
+
+    expect(result.kind).toBe('move-accepted');
+    expect(result.state.board.cells).toEqual([
+      [null, null, null, null],
+      ['B', null, 'C', null],
+      [null, 'B', null, 'C'],
+      [null, null, null, null],
+    ]);
+  });
+
   it('rejects outsiders and illegal pairs without changing the board', async () => {
     const store = new InMemoryGameStateStore();
     await store.save('match-1', state, 60);
@@ -92,7 +120,7 @@ describe('GameSessionService.select', () => {
 });
 
 describe('GameSessionService.resync', () => {
-  it('repairs a deadlocked board before returning it', async () => {
+  it('returns a persisted deadlocked board unchanged', async () => {
     const deadlockedState: GameState = {
       ...state,
       board: {
@@ -112,10 +140,7 @@ describe('GameSessionService.resync', () => {
 
     const result = await createService(store).resync('user-1', 'room-1');
 
-    expect(hasLegalMove(result.board)).toBe(true);
-    expect(result.board.cells.flat().filter(Boolean).sort()).toEqual(
-      deadlockedState.board.cells.flat().filter(Boolean).sort(),
-    );
+    expect(result.board.cells).toEqual(deadlockedState.board.cells);
   });
 });
 
