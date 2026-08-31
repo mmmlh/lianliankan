@@ -1,38 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createBoard } from '../../src/modules/game/domain/board-generator.js';
+import { createBoard, findClearableSequence } from '../../src/modules/game/domain/board-generator.js';
 import { canConnect } from '../../src/modules/game/domain/path-validator.js';
 import type { Board, Position } from '../../src/modules/game/domain/types.js';
 
 const symbols = Array.from({ length: 32 }, (_, index) => `S${index}`);
-
-function findLegalPair(board: Board): [Position, Position] | null {
-  for (let firstRow = 0; firstRow < board.size; firstRow += 1) {
-    for (let firstColumn = 0; firstColumn < board.size; firstColumn += 1) {
-      if (board.cells[firstRow][firstColumn] === null) {
-        continue;
-      }
-      for (let secondRow = firstRow; secondRow < board.size; secondRow += 1) {
-        for (
-          let secondColumn = secondRow === firstRow ? firstColumn + 1 : 0;
-          secondColumn < board.size;
-          secondColumn += 1
-        ) {
-          if (canConnect(
-            board,
-            { row: firstRow, column: firstColumn },
-            { row: secondRow, column: secondColumn },
-          )) {
-            return [
-              { row: firstRow, column: firstColumn },
-              { row: secondRow, column: secondColumn },
-            ];
-          }
-        }
-      }
-    }
-  }
-  return null;
-}
 
 function countAdjacentMatchingPairs(board: Board): number {
   let count = 0;
@@ -53,10 +24,41 @@ function countAdjacentMatchingPairs(board: Board): number {
   return count;
 }
 
+function normalizedPairLayout(board: Board): string[] {
+  const positionsBySymbol = new Map<string, string[]>();
+  for (let row = 0; row < board.size; row += 1) {
+    for (let column = 0; column < board.size; column += 1) {
+      const symbol = board.cells[row][column];
+      if (symbol !== null) {
+        const positions = positionsBySymbol.get(symbol) ?? [];
+        positions.push(`${row}:${column}`);
+        positionsBySymbol.set(symbol, positions);
+      }
+    }
+  }
+  return [...positionsBySymbol.values()]
+    .map((positions) => positions.sort().join('|'))
+    .sort();
+}
+
 function removePair(board: Board, pair: [Position, Position]): void {
   for (const position of pair) {
     board.cells[position.row][position.column] = null;
   }
+}
+
+function replayClearableSequence(board: Board, sequence: Array<[Position, Position]>): void {
+  const replay = {
+    size: board.size,
+    cells: board.cells.map((row) => [...row]),
+  } satisfies Board;
+
+  for (const pair of sequence) {
+    expect(canConnect(replay, pair[0], pair[1])).toBe(true);
+    removePair(replay, pair);
+  }
+
+  expect(replay.cells.flat().every((cell) => cell === null)).toBe(true);
 }
 
 function seededRandom(seed: number): () => number {
@@ -99,17 +101,38 @@ describe('createBoard', () => {
     [8, 99],
   ])('creates a clearable board without a fixed adjacent fallback for size %i and seed %i', (size, seed) => {
     const board = createBoard(size, symbols, seededRandom(seed));
-    let remainingCells = board.size * board.size;
+    const counts = board.cells.flat().reduce<Record<string, number>>((result, cell) => {
+      if (cell !== null) {
+        result[cell] = (result[cell] ?? 0) + 1;
+      }
+      return result;
+    }, {});
 
-    expect(countAdjacentMatchingPairs(board)).toBeLessThan(board.size * board.size / 2);
-    while (remainingCells > 0) {
-      const pair = findLegalPair(board);
-      expect(pair).not.toBeNull();
-      removePair(board, pair!);
-      remainingCells -= 2;
-    }
+    expect(Object.keys(counts)).toHaveLength(size * size / 2);
+    expect(Object.values(counts)).toEqual(Array(size * size / 2).fill(2));
+    expect(countAdjacentMatchingPairs(board)).toBe(0);
 
-    expect(board.cells.flat().every((cell) => cell === null)).toBe(true);
+    const sequence = findClearableSequence(board);
+    expect(sequence).not.toBeNull();
+    replayClearableSequence(board, sequence!);
+  });
+
+  it('uses random positions instead of one fixed pair layout', () => {
+    const first = createBoard(6, symbols, seededRandom(1));
+    const second = createBoard(6, symbols, seededRandom(17));
+
+    expect(normalizedPairLayout(second)).not.toEqual(normalizedPairLayout(first));
+  });
+
+  it('does not mutate the board while finding a clearable sequence', () => {
+    const board = createBoard(6, symbols, seededRandom(99));
+    const before = {
+      size: board.size,
+      cells: board.cells.map((row) => [...row]),
+    } satisfies Board;
+
+    expect(findClearableSequence(board)).not.toBeNull();
+    expect(board).toEqual(before);
   });
 
   it('rejects odd sizes and insufficient symbols', () => {

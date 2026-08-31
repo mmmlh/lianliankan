@@ -53,66 +53,65 @@ function replaySolution(board: Board, solution: Pair[]): boolean {
   return replay.cells.flat().every((cell) => cell === null);
 }
 
-function transformPosition(position: Position, size: number, transform: number): Position {
-  const last = size - 1;
-  const { row, column } = position;
-  switch (transform) {
-    case 1:
-      return { row: column, column: last - row };
-    case 2:
-      return { row: last - row, column: last - column };
-    case 3:
-      return { row: last - column, column: row };
-    case 4:
-      return { row, column: last - column };
-    case 5:
-      return { row: last - row, column };
-    case 6:
-      return { row: column, column: row };
-    case 7:
-      return { row: last - column, column: last - row };
-    default:
-      return position;
+function findRemovablePairs(board: Board, random: () => number): Pair[] {
+  const positions = allPositions(board.size).filter(
+    (position) => board.cells[position.row][position.column] !== null,
+  );
+  const candidates: Pair[] = [];
+
+  for (let firstIndex = 0; firstIndex < positions.length; firstIndex += 1) {
+    for (let secondIndex = firstIndex + 1; secondIndex < positions.length; secondIndex += 1) {
+      const first = positions[firstIndex];
+      const second = positions[secondIndex];
+      if (Math.abs(first.row - second.row) + Math.abs(first.column - second.column) === 1) {
+        continue;
+      }
+
+      const firstValue = board.cells[first.row][first.column];
+      const secondValue = board.cells[second.row][second.column];
+      if (firstValue === null || secondValue === null) {
+        continue;
+      }
+
+      board.cells[first.row][first.column] = '__candidate__';
+      board.cells[second.row][second.column] = '__candidate__';
+      const connectable = canConnect(board, first, second);
+      board.cells[first.row][first.column] = firstValue;
+      board.cells[second.row][second.column] = secondValue;
+      if (connectable) {
+        candidates.push([first, second]);
+      }
+    }
   }
+
+  return shuffled(candidates, random);
 }
 
-function layerRemovalPairs(size: number): Pair[] {
-  const pairs: Pair[] = [];
+function placePairsFromEmptyBoard(
+  size: number,
+  boardSymbols: string[],
+  removalSequence: Pair[],
+): ConstructionResult | null {
+  const board = emptyBoard(size);
+  const solution = removalSequence.slice().reverse();
 
-  for (let layer = 0; layer < size / 2; layer += 1) {
-    const last = size - 1 - layer;
-    const width = last - layer + 1;
-
-    if (width === 2) {
-      pairs.push(
-        [{ row: layer, column: layer }, { row: layer, column: last }],
-        [{ row: last, column: layer }, { row: last, column: last }],
-      );
-      continue;
+  for (let index = 0; index < solution.length; index += 1) {
+    const [first, second] = solution[index];
+    if (
+      board.cells[first.row][first.column] !== null
+      || board.cells[second.row][second.column] !== null
+    ) {
+      return null;
     }
 
-    const half = width / 2;
-    for (let offset = 0; offset < half; offset += 1) {
-      pairs.push([
-        { row: layer, column: layer + offset },
-        { row: layer, column: layer + offset + half },
-      ]);
-    }
-    for (let offset = 0; offset < half; offset += 1) {
-      pairs.push([
-        { row: last, column: layer + offset },
-        { row: last, column: layer + offset + half },
-      ]);
-    }
-    for (let row = layer + 1; row < last; row += 1) {
-      pairs.push([
-        { row, column: layer },
-        { row, column: last },
-      ]);
+    board.cells[first.row][first.column] = boardSymbols[index];
+    board.cells[second.row][second.column] = boardSymbols[index];
+    if (!canConnect(board, first, second)) {
+      return null;
     }
   }
 
-  return pairs;
+  return replaySolution(board, solution) ? { board, solution } : null;
 }
 
 function constructSolvableBoard(
@@ -120,25 +119,28 @@ function constructSolvableBoard(
   boardSymbols: string[],
   random: () => number,
 ): ConstructionResult | null {
-  const board = emptyBoard(size);
-  const transform = Math.min(7, Math.floor(random() * 8));
-  const removalPairs = layerRemovalPairs(size).map(([first, second]) => [
-    transformPosition(first, size, transform),
-    transformPosition(second, size, transform),
-  ] as Pair);
-  const solution = removalPairs.slice().reverse();
+  const workingBoard = {
+    size,
+    cells: Array.from({ length: size }, (_, row) => Array.from(
+      { length: size },
+      (_, column) => `__occupied_${row}_${column}__`,
+    )),
+  } satisfies Board;
+  const removalSequence: Pair[] = [];
 
-  for (let index = 0; index < solution.length; index += 1) {
-    const [first, second] = solution[index];
-    const symbol = boardSymbols[index];
-    board.cells[first.row][first.column] = symbol;
-    board.cells[second.row][second.column] = symbol;
-    if (!canConnect(board, first, second)) {
+  while (workingBoard.cells.flat().some((cell) => cell !== null)) {
+    const candidates = findRemovablePairs(workingBoard, random);
+    const selectedPair = candidates[0];
+    if (!selectedPair) {
       return null;
+    }
+    removalSequence.push(selectedPair);
+    for (const position of selectedPair) {
+      workingBoard.cells[position.row][position.column] = null;
     }
   }
 
-  return replaySolution(board, solution) ? { board, solution } : null;
+  return placePairsFromEmptyBoard(size, shuffled(boardSymbols, random), removalSequence);
 }
 
 function findLegalPair(board: Board): Pair | null {
@@ -160,6 +162,50 @@ function findLegalPair(board: Board): Pair | null {
 
 export function hasLegalMove(board: Board): boolean {
   return findLegalPair(board) !== null;
+}
+
+export function findClearableSequence(board: Board): Pair[] | null {
+  const memo = new Map<string, Pair[] | null>();
+
+  function search(current: Board): Pair[] | null {
+    if (current.cells.flat().every((cell) => cell === null)) {
+      return [];
+    }
+
+    const key = current.cells.map((row) => row.join('|')).join('/');
+    if (memo.has(key)) {
+      return memo.get(key) ?? null;
+    }
+
+    const positions = allPositions(current.size);
+    for (let firstIndex = 0; firstIndex < positions.length; firstIndex += 1) {
+      const first = positions[firstIndex];
+      if (current.cells[first.row][first.column] === null) {
+        continue;
+      }
+      for (let secondIndex = firstIndex + 1; secondIndex < positions.length; secondIndex += 1) {
+        const second = positions[secondIndex];
+        if (!canConnect(current, first, second)) {
+          continue;
+        }
+
+        const next = cloneBoard(current);
+        next.cells[first.row][first.column] = null;
+        next.cells[second.row][second.column] = null;
+        const suffix = search(next);
+        if (suffix !== null) {
+          const result: Pair[] = [[first, second], ...suffix];
+          memo.set(key, result);
+          return result;
+        }
+      }
+    }
+
+    memo.set(key, null);
+    return null;
+  }
+
+  return search(cloneBoard(board));
 }
 
 export function createBoard(
