@@ -119,13 +119,13 @@ function constructSolvableBoard(
   boardSymbols: string[],
   random: () => number,
 ): ConstructionResult | null {
-  const workingBoard = {
+  const workingBoard: Board = {
     size,
     cells: Array.from({ length: size }, (_, row) => Array.from(
       { length: size },
       (_, column) => `__occupied_${row}_${column}__`,
     )),
-  } satisfies Board;
+  };
   const removalSequence: Pair[] = [];
 
   while (workingBoard.cells.flat().some((cell) => cell !== null)) {
@@ -172,7 +172,7 @@ export function findClearableSequence(board: Board): Pair[] | null {
       return [];
     }
 
-    const key = current.cells.map((row) => row.join('|')).join('/');
+    const key = JSON.stringify(current.cells);
     if (memo.has(key)) {
       return memo.get(key) ?? null;
     }

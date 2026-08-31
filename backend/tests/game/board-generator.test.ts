@@ -114,6 +114,7 @@ describe('createBoard', () => {
 
     const sequence = findClearableSequence(board);
     expect(sequence).not.toBeNull();
+    expect(sequence).toHaveLength(size * size / 2);
     replayClearableSequence(board, sequence!);
   });
 
@@ -133,6 +134,16 @@ describe('createBoard', () => {
 
     expect(findClearableSequence(board)).not.toBeNull();
     expect(board).toEqual(before);
+  });
+
+  it('supports symbols containing memo-key separators', () => {
+    const separatorSymbols = ['A|B', 'C/D', 'E|F/G', 'H', 'I|', '/J', 'K/L', 'M|N'];
+    const board = createBoard(4, separatorSymbols, () => 0.5);
+    const sequence = findClearableSequence(board);
+
+    expect(sequence).not.toBeNull();
+    expect(sequence).toHaveLength(8);
+    replayClearableSequence(board, sequence!);
   });
 
   it('rejects odd sizes and insufficient symbols', () => {
