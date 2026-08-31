@@ -1,6 +1,13 @@
 import { canConnect } from './path-validator.js';
 import type { Board, Position } from './types.js';
 
+type Pair = [Position, Position];
+
+type ConstructionResult = {
+  board: Board;
+  solution: Pair[];
+};
+
 function allPositions(size: number): Position[] {
   return Array.from({ length: size * size }, (_, index) => ({
     row: Math.floor(index / size),
@@ -24,62 +31,6 @@ function shuffled<T>(values: T[], random: () => number): T[] {
   return result;
 }
 
-function positionsMatch(first: Position, second: Position): boolean {
-  return first.row === second.row && first.column === second.column;
-}
-
-function constructSolvableBoard(size: number, symbols: string[], random: () => number): Board | null {
-  const board = emptyBoard(size);
-  let remainingPositions = allPositions(size);
-
-  for (const symbol of symbols) {
-    const shuffledPositions = shuffled(remainingPositions, random);
-    let selectedPair: [Position, Position] | null = null;
-
-    for (let firstIndex = 0; firstIndex < shuffledPositions.length && !selectedPair; firstIndex += 1) {
-      for (let secondIndex = firstIndex + 1; secondIndex < shuffledPositions.length; secondIndex += 1) {
-        const first = shuffledPositions[firstIndex];
-        const second = shuffledPositions[secondIndex];
-        board.cells[first.row][first.column] = symbol;
-        board.cells[second.row][second.column] = symbol;
-        if (canConnect(board, first, second)) {
-          selectedPair = [first, second];
-        }
-        if (!selectedPair) {
-          board.cells[first.row][first.column] = null;
-          board.cells[second.row][second.column] = null;
-        }
-        if (selectedPair) {
-          break;
-        }
-      }
-    }
-
-    if (!selectedPair) {
-      return null;
-    }
-
-    const [first, second] = selectedPair;
-    remainingPositions = remainingPositions.filter(
-      (position) => !positionsMatch(position, first) && !positionsMatch(position, second),
-    );
-  }
-
-  return board;
-}
-
-function adjacentFallbackBoard(size: number, symbols: string[]): Board {
-  const board = emptyBoard(size);
-  symbols.forEach((symbol, pairIndex) => {
-    const firstIndex = pairIndex * 2;
-    const first = { row: Math.floor(firstIndex / size), column: firstIndex % size };
-    const second = { row: Math.floor((firstIndex + 1) / size), column: (firstIndex + 1) % size };
-    board.cells[first.row][first.column] = symbol;
-    board.cells[second.row][second.column] = symbol;
-  });
-  return board;
-}
-
 function cloneBoard(board: Board): Board {
   return {
     size: board.size,
@@ -87,7 +38,110 @@ function cloneBoard(board: Board): Board {
   };
 }
 
-function findLegalPair(board: Board): [Position, Position] | null {
+function replaySolution(board: Board, solution: Pair[]): boolean {
+  const replay = cloneBoard(board);
+
+  for (let index = solution.length - 1; index >= 0; index -= 1) {
+    const [first, second] = solution[index];
+    if (!canConnect(replay, first, second)) {
+      return false;
+    }
+    replay.cells[first.row][first.column] = null;
+    replay.cells[second.row][second.column] = null;
+  }
+
+  return replay.cells.flat().every((cell) => cell === null);
+}
+
+function transformPosition(position: Position, size: number, transform: number): Position {
+  const last = size - 1;
+  const { row, column } = position;
+  switch (transform) {
+    case 1:
+      return { row: column, column: last - row };
+    case 2:
+      return { row: last - row, column: last - column };
+    case 3:
+      return { row: last - column, column: row };
+    case 4:
+      return { row, column: last - column };
+    case 5:
+      return { row: last - row, column };
+    case 6:
+      return { row: column, column: row };
+    case 7:
+      return { row: last - column, column: last - row };
+    default:
+      return position;
+  }
+}
+
+function layerRemovalPairs(size: number): Pair[] {
+  const pairs: Pair[] = [];
+
+  for (let layer = 0; layer < size / 2; layer += 1) {
+    const last = size - 1 - layer;
+    const width = last - layer + 1;
+
+    if (width === 2) {
+      pairs.push(
+        [{ row: layer, column: layer }, { row: layer, column: last }],
+        [{ row: last, column: layer }, { row: last, column: last }],
+      );
+      continue;
+    }
+
+    const half = width / 2;
+    for (let offset = 0; offset < half; offset += 1) {
+      pairs.push([
+        { row: layer, column: layer + offset },
+        { row: layer, column: layer + offset + half },
+      ]);
+    }
+    for (let offset = 0; offset < half; offset += 1) {
+      pairs.push([
+        { row: last, column: layer + offset },
+        { row: last, column: layer + offset + half },
+      ]);
+    }
+    for (let row = layer + 1; row < last; row += 1) {
+      pairs.push([
+        { row, column: layer },
+        { row, column: last },
+      ]);
+    }
+  }
+
+  return pairs;
+}
+
+function constructSolvableBoard(
+  size: number,
+  boardSymbols: string[],
+  random: () => number,
+): ConstructionResult | null {
+  const board = emptyBoard(size);
+  const transform = Math.min(7, Math.floor(random() * 8));
+  const removalPairs = layerRemovalPairs(size).map(([first, second]) => [
+    transformPosition(first, size, transform),
+    transformPosition(second, size, transform),
+  ] as Pair);
+  const solution = removalPairs.slice().reverse();
+
+  for (let index = 0; index < solution.length; index += 1) {
+    const [first, second] = solution[index];
+    const symbol = boardSymbols[index];
+    board.cells[first.row][first.column] = symbol;
+    board.cells[second.row][second.column] = symbol;
+    if (!canConnect(board, first, second)) {
+      return null;
+    }
+  }
+
+  return replaySolution(board, solution) ? { board, solution } : null;
+}
+
+function findLegalPair(board: Board): Pair | null {
   const positions = allPositions(board.size);
   for (let firstIndex = 0; firstIndex < positions.length; firstIndex += 1) {
     const first = positions[firstIndex];
@@ -106,30 +160,6 @@ function findLegalPair(board: Board): [Position, Position] | null {
 
 export function hasLegalMove(board: Board): boolean {
   return findLegalPair(board) !== null;
-}
-
-export function reshuffleBoard(board: Board, random: () => number = Math.random): Board {
-  const symbolCounts = new Map<string, number>();
-  for (const cell of board.cells.flat()) {
-    if (cell !== null) {
-      symbolCounts.set(cell, (symbolCounts.get(cell) ?? 0) + 1);
-    }
-  }
-
-  const pairSymbols: string[] = [];
-  for (const [symbol, count] of symbolCounts) {
-    for (let pairIndex = 0; pairIndex < Math.floor(count / 2); pairIndex += 1) {
-      pairSymbols.push(symbol);
-    }
-  }
-
-  if (pairSymbols.length * 2 !== board.cells.flat().filter((cell) => cell !== null).length) {
-    return cloneBoard(board);
-  }
-
-  const shuffledSymbols = shuffled(pairSymbols, random);
-  return constructSolvableBoard(board.size, shuffledSymbols, random)
-    ?? adjacentFallbackBoard(board.size, shuffledSymbols);
 }
 
 export function createBoard(
@@ -151,6 +181,13 @@ export function createBoard(
   }
 
   const boardSymbols = uniqueSymbols.slice(0, pairCount);
-  return constructSolvableBoard(size, shuffled(boardSymbols, random), random)
-    ?? adjacentFallbackBoard(size, shuffled(boardSymbols, random));
+  const maxAttempts = 8;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const result = constructSolvableBoard(size, shuffled(boardSymbols, random), random);
+    if (result) {
+      return result.board;
+    }
+  }
+
+  throw new Error(`Unable to generate a clearable ${size}x${size} board`);
 }

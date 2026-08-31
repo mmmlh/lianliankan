@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createBoard, hasLegalMove, reshuffleBoard } from '../../src/modules/game/domain/board-generator.js';
+import { createBoard } from '../../src/modules/game/domain/board-generator.js';
 import { canConnect } from '../../src/modules/game/domain/path-validator.js';
 import type { Board, Position } from '../../src/modules/game/domain/types.js';
 
-const symbols = Array.from({ length: 18 }, (_, index) => `S${index}`);
+const symbols = Array.from({ length: 32 }, (_, index) => `S${index}`);
 
 function findLegalPair(board: Board): [Position, Position] | null {
   for (let firstRow = 0; firstRow < board.size; firstRow += 1) {
@@ -32,6 +32,25 @@ function findLegalPair(board: Board): [Position, Position] | null {
     }
   }
   return null;
+}
+
+function countAdjacentMatchingPairs(board: Board): number {
+  let count = 0;
+  for (let row = 0; row < board.size; row += 1) {
+    for (let column = 0; column < board.size; column += 1) {
+      const symbol = board.cells[row][column];
+      if (symbol === null) {
+        continue;
+      }
+      if (column + 1 < board.size && board.cells[row][column + 1] === symbol) {
+        count += 1;
+      }
+      if (row + 1 < board.size && board.cells[row + 1][column] === symbol) {
+        count += 1;
+      }
+    }
+  }
+  return count;
 }
 
 function removePair(board: Board, pair: [Position, Position]): void {
@@ -71,10 +90,18 @@ describe('createBoard', () => {
     expect(second).toEqual(first);
   });
 
-  it('creates a board that can be cleared using legal moves', () => {
-    const board = createBoard(6, symbols, seededRandom(1));
+  it.each([
+    [6, 1],
+    [6, 17],
+    [6, 99],
+    [8, 1],
+    [8, 17],
+    [8, 99],
+  ])('creates a clearable board without a fixed adjacent fallback for size %i and seed %i', (size, seed) => {
+    const board = createBoard(size, symbols, seededRandom(seed));
     let remainingCells = board.size * board.size;
 
+    expect(countAdjacentMatchingPairs(board)).toBeLessThan(board.size * board.size / 2);
     while (remainingCells > 0) {
       const pair = findLegalPair(board);
       expect(pair).not.toBeNull();
@@ -83,40 +110,6 @@ describe('createBoard', () => {
     }
 
     expect(board.cells.flat().every((cell) => cell === null)).toBe(true);
-  });
-
-  it('creates a clearable board with a constant random source', () => {
-    const board = createBoard(6, symbols, () => 0.5);
-    let remainingCells = board.size * board.size;
-
-    while (remainingCells > 0) {
-      const pair = findLegalPair(board);
-      expect(pair).not.toBeNull();
-      removePair(board, pair!);
-      remainingCells -= 2;
-    }
-
-    expect(board.cells.flat().every((cell) => cell === null)).toBe(true);
-  });
-
-  it('reshuffles a deadlocked board without changing its remaining symbols', () => {
-    const board: Board = {
-      size: 6,
-      cells: [
-        [null, 'L', 'B', 'C', 'R', 'P'],
-        ['D', null, null, 'K', 'A', null],
-        [null, null, null, null, 'N', 'W'],
-        ['R', 'F', null, 'W', 'C', 'B'],
-        [null, 'A', 'S', 'N', 'P', 'F'],
-        [null, 'S', 'L', 'D', 'K', null],
-      ],
-    };
-
-    expect(hasLegalMove(board)).toBe(false);
-    const reshuffled = reshuffleBoard(board, seededRandom(1));
-
-    expect(hasLegalMove(reshuffled)).toBe(true);
-    expect(reshuffled.cells.flat().filter(Boolean).sort()).toEqual(board.cells.flat().filter(Boolean).sort());
   });
 
   it('rejects odd sizes and insufficient symbols', () => {
