@@ -6,6 +6,7 @@ import type { GameStateStore } from '../../src/modules/game/ports/game-state-sto
 import type { Room } from '../../src/modules/room/domain/room.js';
 import type { RoomRepository } from '../../src/modules/room/ports/room-repository.js';
 import { InMemoryGameStateStore } from '../support/in-memory-repositories.js';
+import { hasLegalMove } from '../../src/modules/game/domain/board-generator.js';
 
 const state: GameState = {
   matchId: 'match-1',
@@ -79,10 +80,10 @@ describe('GameSessionService.select', () => {
       board: {
         size: 4,
         cells: [
-          ['A', null, null, 'A'],
-          ['B', null, 'C', null],
-          [null, 'B', null, 'C'],
-          [null, null, null, null],
+          ['H', 'D', 'E', 'F'],
+          ['C', 'G', 'D', 'A'],
+          ['H', 'F', 'E', 'B'],
+          ['B', 'A', 'C', 'G'],
         ],
       },
     };
@@ -91,15 +92,16 @@ describe('GameSessionService.select', () => {
     const service = createService(store);
 
     await service.select('user-1', 'room-1', position(0, 0));
-    const result = await service.select('user-1', 'room-1', position(0, 3));
+    const result = await service.select('user-1', 'room-1', position(2, 0));
 
     expect(result.kind).toBe('move-accepted');
     expect(result.state.board.cells).toEqual([
-      [null, null, null, null],
-      ['B', null, 'C', null],
-      [null, 'B', null, 'C'],
-      [null, null, null, null],
+      [null, 'D', 'E', 'F'],
+      ['C', 'G', 'D', 'A'],
+      [null, 'F', 'E', 'B'],
+      ['B', 'A', 'C', 'G'],
     ]);
+    expect(hasLegalMove(result.state.board)).toBe(false);
   });
 
   it('rejects outsiders and illegal pairs without changing the board', async () => {
