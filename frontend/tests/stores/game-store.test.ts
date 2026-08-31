@@ -42,6 +42,23 @@ describe('game store', () => {
     expect(store.ownScore).toBe(1);
   });
 
+  it('updates the opponent board and progress from a realtime server state', () => {
+    const store = useGameStore();
+    store.applyState(state, 'user-2');
+    store.applyState({
+      ...state,
+      board: { size: 2, cells: [['A', null], [null, null]] },
+      players: {
+        ...state.players,
+        'user-1': { ...state.players['user-1'], score: 1 },
+      },
+    }, 'user-2');
+
+    expect(store.board?.cells).toEqual([['A', null], [null, null]]);
+    expect(store.opponentScore).toBe(1);
+    expect(store.remainingCells).toBe(1);
+  });
+
   it('clears a rejected selection and exposes the server error', () => {
     const store = useGameStore();
     store.applyState(state, 'user-1');
