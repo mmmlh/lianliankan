@@ -25,6 +25,11 @@ export type SettlementResult = {
   reason: 'BOARD_CLEARED' | 'NO_MOVES' | 'DISCONNECT_TIMEOUT';
 };
 
+export type LeaderboardEntry = {
+  userId: string;
+  score: number;
+};
+
 export type RoomState = {
   id: string;
   matchId: string;

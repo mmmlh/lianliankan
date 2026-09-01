@@ -3,10 +3,14 @@ import type { GameState } from '../domain/game-state.js';
 import type { Position } from '../domain/types.js';
 import type { GameStateStore } from '../ports/game-state-store.js';
 import type { RoomRepository } from '../../room/ports/room-repository.js';
+import type { MatchRepository } from '../../matchmaking/ports/match-repository.js';
+import type { MatchLock } from '../ports/match-lock.js';
 
 type GameSessionDependencies = {
   rooms: RoomRepository;
   states: GameStateStore;
+  matches: Pick<MatchRepository, 'findById' | 'startOnce'>;
+  lock?: MatchLock;
   now: () => Date;
 };
 
@@ -63,6 +67,9 @@ export class GameSessionService {
     this.locks.set(matchId, current);
     await previous;
     try {
+      if (this.dependencies.lock) {
+        return await this.dependencies.lock.runExclusive(matchId, action);
+      }
       return await action();
     } finally {
       release();
@@ -88,7 +95,17 @@ export class GameSessionService {
       }
       state.readyPlayers = readyPlayers;
       if (room.playerIds.every((playerId) => readyPlayers.includes(playerId))) {
+        if (state.status === 'READY') {
+          const started = await this.dependencies.matches.startOnce(room.matchId, this.dependencies.now());
+          if (!started) {
+            const match = await this.dependencies.matches.findById(room.matchId);
+            if (!match || match.status !== 'PLAYING') {
+              throw new GameSessionError('GAME_START_FAILED', 'Unable to start the game');
+            }
+          }
+        }
         state.status = 'PLAYING';
+        await this.dependencies.rooms.updateStatus(roomId, 'PLAYING');
       }
       state.updatedAt = this.dependencies.now().toISOString();
       await this.dependencies.states.save(state.matchId, state, 60 * 60);
@@ -108,12 +125,38 @@ export class GameSessionService {
     return state;
   }
 
+  async setConnection(userId: string, roomId: string, connected: boolean, connectionId?: string): Promise<GameState> {
+    const room = await this.dependencies.rooms.findById(roomId);
+    if (!room || !room.playerIds.includes(userId)) {
+      throw new GameSessionError('GAME_FORBIDDEN', 'User is not a member of this room');
+    }
+    return this.withMatchLock(room.matchId, async () => {
+      const state = await this.dependencies.states.get(room.matchId);
+      const player = state?.players[userId];
+      if (!state || state.roomId !== roomId || !player) {
+        throw new GameSessionError('GAME_NOT_FOUND', 'Game state does not exist');
+      }
+      if (!connected && connectionId && player.connectionId && player.connectionId !== connectionId) {
+        return state;
+      }
+      player.connected = connected;
+      player.connectionId = connected ? connectionId ?? null : null;
+      state.updatedAt = this.dependencies.now().toISOString();
+      await this.dependencies.states.save(state.matchId, state, 60 * 60);
+      return state;
+    });
+  }
+
   async select(userId: string, roomId: string, position: Position): Promise<SelectResult> {
     const room = await this.dependencies.rooms.findById(roomId);
     if (!room || !room.playerIds.includes(userId)) {
       throw new GameSessionError('GAME_FORBIDDEN', 'User is not a member of this room');
     }
     return this.withMatchLock(room.matchId, async () => {
+      const match = await this.dependencies.matches.findById(room.matchId);
+      if (!match || match.status !== 'PLAYING') {
+        throw new GameSessionError('GAME_NOT_PLAYING', 'Game is not available');
+      }
       const state = await this.dependencies.states.get(room.matchId);
       if (!state || state.roomId !== roomId || state.status !== 'PLAYING') {
         throw new GameSessionError('GAME_NOT_PLAYING', 'Game is not available');
@@ -121,6 +164,11 @@ export class GameSessionService {
 
       const player = state.players[userId];
       if (!player || !isPositionValid(state, position) || state.board.cells[position.row][position.column] === null) {
+        if (player?.selected !== null) {
+          player.selected = null;
+          state.updatedAt = this.dependencies.now().toISOString();
+          await this.dependencies.states.save(state.matchId, state, 60 * 60);
+        }
         return {
           kind: 'move-rejected',
           state,

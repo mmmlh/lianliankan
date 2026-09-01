@@ -5,7 +5,7 @@ WORKDIR /app
 COPY package*.json ./
 COPY backend/package.json backend/package.json
 COPY frontend/package.json frontend/package.json
-RUN npm ci
+RUN npm ci --include=dev --no-audit --no-fund
 
 COPY frontend frontend
 RUN npm run build:frontend

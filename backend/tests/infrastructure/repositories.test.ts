@@ -47,7 +47,7 @@ describe('repository contracts', () => {
 
   it('finishes a match once', async () => {
     const repository = new InMemoryMatchRepository();
-    await repository.create(match);
+    await repository.create(match, ['user-1', 'user-2']);
 
     expect(await repository.finishOnce('match-1', result)).toBe(true);
     expect(await repository.finishOnce('match-1', result)).toBe(false);

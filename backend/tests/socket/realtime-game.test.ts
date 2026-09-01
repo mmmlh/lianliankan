@@ -27,6 +27,10 @@ class Rooms implements RoomRepository {
 
   async create(): Promise<void> {}
 
+  async delete(): Promise<void> {}
+
+  async updateStatus(): Promise<void> {}
+
   async findById(roomId: string): Promise<Room | null> {
     return roomId === this.room.id ? this.room : null;
   }
@@ -45,10 +49,26 @@ function event<T>(socket: Socket, name: string): Promise<T> {
   });
 }
 
-async function startServer() {
+async function startServer(disconnectGraceMs?: number, initialState: GameState = state) {
   const states = new InMemoryGameStateStore();
-  await states.save('match-1', state, 60);
-  const game = new GameSessionService({ rooms: new Rooms(), states, now: () => new Date() });
+  await states.save('match-1', initialState, 60);
+  const game = new GameSessionService({
+    rooms: new Rooms(),
+    states,
+    matches: {
+      startOnce: async () => true,
+      findById: async () => ({
+        id: 'match-1',
+        roomId: 'room-1',
+        status: 'PLAYING' as const,
+        startedAt: new Date(),
+        finishedAt: null,
+        winnerId: null,
+        settlementVersion: 0,
+      }),
+    },
+    now: () => new Date(),
+  });
   const settlementResult: SettlementResult = {
     matchId: 'match-1',
     winnerId: 'user-1',
@@ -57,9 +77,9 @@ async function startServer() {
   };
   const settlement = {
     calls: 0,
-    async finish(): Promise<SettlementResult> {
+    async finish(_matchId: string, reason: SettlementResult['reason']): Promise<SettlementResult> {
       settlement.calls += 1;
-      return settlementResult;
+      return { ...settlementResult, reason };
     },
   };
   httpServer = createServer();
@@ -67,6 +87,7 @@ async function startServer() {
     game,
     settlement,
     verifyToken: (token) => String(token),
+    disconnectGraceMs,
   });
   await new Promise<void>((resolve) => httpServer!.listen(0, resolve));
   const address = httpServer.address();
@@ -84,6 +105,18 @@ afterEach(async () => {
 });
 
 describe('Socket.IO realtime game', () => {
+  it('rejects game moves from a member socket that has not joined the room', async () => {
+    const { url } = await startServer();
+    const first = createClient(url, { auth: { token: 'user-1' }, transports: ['websocket'] });
+    clients = [first];
+    await event(first, 'connect');
+
+    const rejected = event<{ code: string }>(first, 'game:move-rejected');
+    first.emit('game:select', { roomId: 'room-1', position: { row: 0, column: 0 } });
+
+    await expect(rejected).resolves.toEqual({ code: 'GAME_ROOM_NOT_JOINED', message: 'Socket is not joined to this room' });
+  });
+
   it('sends the same state to both members and broadcasts an accepted move', async () => {
     const { url } = await startServer();
     const first = createClient(url, { auth: { token: 'user-1' }, transports: ['websocket'] });
@@ -139,6 +172,138 @@ describe('Socket.IO realtime game', () => {
     await expect(restored).resolves.toMatchObject({
       state: { players: { 'user-1': { selected: { row: 0, column: 0 } } } },
     });
+  });
+
+  it('replays the persisted settlement result during resync after a missed ended event', async () => {
+    const settlementResult: SettlementResult = {
+      matchId: 'match-1',
+      winnerId: 'user-1',
+      scores: { 'user-1': 1, 'user-2': 0 },
+      reason: 'BOARD_CLEARED',
+    };
+    const { url } = await startServer(undefined, {
+      ...state,
+      status: 'FINISHED',
+      settlement: settlementResult,
+    });
+    const first = createClient(url, { auth: { token: 'user-1' }, transports: ['websocket'] });
+    clients = [first];
+    await event(first, 'connect');
+
+    const restored = event<{ state: GameState }>(first, 'game:state');
+    const ended = event<{ result: SettlementResult }>(first, 'game:ended');
+    first.emit('game:resync', { roomId: 'room-1' });
+
+    await expect(restored).resolves.toMatchObject({ state: { status: 'FINISHED' } });
+    await expect(ended).resolves.toEqual({ result: settlementResult });
+  });
+
+  it('does not join an unauthorized socket to the room', async () => {
+    const { url } = await startServer();
+    const first = createClient(url, { auth: { token: 'user-1' }, transports: ['websocket'] });
+    const second = createClient(url, { auth: { token: 'user-2' }, transports: ['websocket'] });
+    const outsider = createClient(url, { auth: { token: 'user-3' }, transports: ['websocket'] });
+    clients = [first, second, outsider];
+    await Promise.all([event(first, 'connect'), event(second, 'connect'), event(outsider, 'connect')]);
+
+    const rejected = event<{ code: string }>(outsider, 'game:move-rejected');
+    outsider.emit('room:ready', { roomId: 'room-1' });
+    await expect(rejected).resolves.toMatchObject({ code: 'GAME_FORBIDDEN' });
+
+    const firstState = event<{ state: GameState }>(first, 'game:state');
+    const secondState = event<{ state: GameState }>(second, 'game:state');
+    first.emit('room:ready', { roomId: 'room-1' });
+    second.emit('room:ready', { roomId: 'room-1' });
+    await Promise.all([firstState, secondState]);
+
+    const leakedState = new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), 100);
+      outsider.once('game:state', () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
+    const firstSelection = event<{ state: GameState }>(first, 'game:state');
+    first.emit('game:select', { roomId: 'room-1', position: { row: 0, column: 0 } });
+    await firstSelection;
+    const secondSelection = event<{ state: GameState }>(first, 'game:state');
+    first.emit('game:select', { roomId: 'room-1', position: { row: 1, column: 1 } });
+    await secondSelection;
+
+    await expect(leakedState).resolves.toBe(false);
+  });
+
+  it('notifies the opponent when a room member disconnects', async () => {
+    const { url } = await startServer();
+    const first = createClient(url, { auth: { token: 'user-1' }, transports: ['websocket'] });
+    const second = createClient(url, { auth: { token: 'user-2' }, transports: ['websocket'] });
+    clients = [first, second];
+    await Promise.all([event(first, 'connect'), event(second, 'connect')]);
+
+    const firstState = event<{ state: GameState }>(first, 'game:state');
+    const secondState = event<{ state: GameState }>(second, 'game:state');
+    first.emit('room:ready', { roomId: 'room-1' });
+    second.emit('room:ready', { roomId: 'room-1' });
+    await Promise.all([firstState, secondState]);
+
+    const presence = event<{ playerId: string; status: string }>(second, 'presence:changed');
+    first.close();
+
+    await expect(presence).resolves.toEqual({ playerId: 'user-1', status: 'disconnected' });
+  });
+
+  it('settles the game after the disconnect grace period expires', async () => {
+    const { url, settlement } = await startServer(20);
+    const first = createClient(url, { auth: { token: 'user-1' }, transports: ['websocket'] });
+    const second = createClient(url, { auth: { token: 'user-2' }, transports: ['websocket'] });
+    clients = [first, second];
+    await Promise.all([event(first, 'connect'), event(second, 'connect')]);
+
+    const firstState = event<{ state: GameState }>(first, 'game:state');
+    const secondState = event<{ state: GameState }>(second, 'game:state');
+    first.emit('room:ready', { roomId: 'room-1' });
+    second.emit('room:ready', { roomId: 'room-1' });
+    await Promise.all([firstState, secondState]);
+
+    const ended = event<{ result: SettlementResult }>(second, 'game:ended');
+    first.close();
+
+    await expect(ended).resolves.toMatchObject({ result: { reason: 'DISCONNECT_TIMEOUT' } });
+    expect(settlement.calls).toBe(1);
+  });
+
+  it('settles a non-empty board when no legal move remains', async () => {
+    const deadlockedState: GameState = {
+      ...state,
+      board: {
+        size: 4,
+        cells: [
+          ['H', 'D', 'E', 'F'],
+          ['C', 'G', 'D', 'A'],
+          ['H', 'F', 'E', 'B'],
+          ['B', 'A', 'C', 'G'],
+        ],
+      },
+    };
+    const { url } = await startServer(undefined, deadlockedState);
+    const first = createClient(url, { auth: { token: 'user-1' }, transports: ['websocket'] });
+    const second = createClient(url, { auth: { token: 'user-2' }, transports: ['websocket'] });
+    clients = [first, second];
+    await Promise.all([event(first, 'connect'), event(second, 'connect')]);
+
+    const firstState = event<{ state: GameState }>(first, 'game:state');
+    const secondState = event<{ state: GameState }>(second, 'game:state');
+    first.emit('room:ready', { roomId: 'room-1' });
+    second.emit('room:ready', { roomId: 'room-1' });
+    await Promise.all([firstState, secondState]);
+
+    const firstSelection = event<{ state: GameState }>(first, 'game:state');
+    first.emit('game:select', { roomId: 'room-1', position: { row: 0, column: 0 } });
+    await firstSelection;
+    const ended = event<{ result: SettlementResult }>(first, 'game:ended');
+    first.emit('game:select', { roomId: 'room-1', position: { row: 2, column: 0 } });
+
+    await expect(ended).resolves.toMatchObject({ result: { reason: 'NO_MOVES' } });
   });
 
   it('settles a cleared board once and broadcasts the result to both players', async () => {

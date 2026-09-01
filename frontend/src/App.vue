@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import LoginView from './views/LoginView.vue';
 import MatchmakingView from './views/MatchmakingView.vue';
 import GameView from './views/GameView.vue';
@@ -10,6 +10,12 @@ const auth = useAuthStore();
 const match = useMatchStore();
 const loginError = ref('');
 const loginLoading = ref(false);
+
+onMounted(() => {
+  if (auth.token) {
+    void match.restore(auth.token);
+  }
+});
 
 async function handleLogin(email: string, password: string): Promise<void> {
   loginLoading.value = true;

@@ -23,6 +23,20 @@ function createTestApp() {
 }
 
 describe('authenticated matchmaking API', () => {
+  it('reports dependency health failures with a 503 response', async () => {
+    const app = createApp({
+      auth: new AuthService(new InMemoryUserRepository(), () => 'signed-token'),
+      health: async () => {
+        throw new Error('redis unavailable');
+      },
+    });
+
+    const response = await request(app).get('/health');
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({ status: 'error' });
+  });
+
   it('uses the authenticated user for matchmaking', async () => {
     const response = await request(createTestApp())
       .post('/api/v1/matchmaking/join')

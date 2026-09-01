@@ -51,6 +51,23 @@ export const useMatchStore = defineStore('match', () => {
     }
   }
 
+  async function restore(token: string): Promise<void> {
+    stopPolling();
+    errorMessage.value = '';
+    try {
+      const result = await getMatchStatus(token);
+      if (result.status === 'matched') {
+        applyResult(result);
+      } else {
+        status.value = 'idle';
+        roomId.value = '';
+        matchId.value = '';
+      }
+    } catch (error: unknown) {
+      errorMessage.value = error instanceof Error ? error.message : 'Matchmaking status failed';
+    }
+  }
+
   async function leave(token: string): Promise<void> {
     stopPolling();
     await leaveMatch(token);
@@ -59,5 +76,5 @@ export const useMatchStore = defineStore('match', () => {
     matchId.value = '';
   }
 
-  return { status, roomId, matchId, errorMessage, join, leave, applyResult };
+  return { status, roomId, matchId, errorMessage, join, restore, leave, applyResult };
 });

@@ -17,9 +17,7 @@
 Copy-Item .env.example .env
 npm install
 docker compose up -d mysql redis
-docker compose exec -T mysql mysql -uroot -proot-linkduel -e "CREATE DATABASE IF NOT EXISTS prisma_migrate_shadow;"
-npm run db:migrate -- --name init
-npm run db:seed
+npm run db:setup
 ```
 
 分别打开两个 PowerShell：
@@ -42,7 +40,7 @@ npm run dev:frontend
 2. 点击“开始匹配”，等待双方进入同一房间。
 3. 确认两个窗口棋盘图案和房间状态一致。
 4. 在一个窗口点击一对可连接的相同图案，另一窗口应看到对手进度变化。
-5. 清空棋盘后，双方收到服务端结算结果；刷新或短暂断线后点击“同步状态”可恢复 Redis 中的对局。
+5. 清空棋盘后，双方收到服务端结算结果；刷新页面或短暂断线重连会自动恢复 Redis 中的对局，“同步状态”按钮可作为手动兜底。
 
 ## 棋盘规则
 
@@ -66,10 +64,11 @@ vi .env
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build
-docker compose -f docker-compose.yml -f docker-compose.server.yml exec -T backend npx prisma migrate deploy --schema prisma/schema.prisma
-docker compose -f docker-compose.yml -f docker-compose.server.yml exec -T backend npx tsx prisma/seed.ts
 curl http://127.0.0.1/health
 ```
+
+后端容器启动时会自动执行 Prisma migration 和种子数据；首次启动或更新版本都不需要手动进入数据库。
+生产 Compose 已配置 MySQL、Redis、后端和前端自动重启，并等待后端依赖健康后再启动前端代理。
 
 浏览器访问 `http://101.43.68.231`。云平台安全组只开放 `80/tcp` 和 SSH 管理端口 `22/tcp`；不要开放 MySQL `3307` 或 Redis `6379`。更新版本时执行 `git pull` 后重新运行 `docker compose ... up -d --build`。
 

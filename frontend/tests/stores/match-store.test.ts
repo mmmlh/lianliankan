@@ -47,4 +47,15 @@ describe('match store', () => {
     expect(getMatchStatus).not.toHaveBeenCalled();
     expect(store.status).toBe('idle');
   });
+
+  it('restores an existing matched room after a page refresh', async () => {
+    const store = useMatchStore();
+    vi.mocked(getMatchStatus).mockResolvedValue({ status: 'matched', roomId: 'room-9', matchId: 'match-9' });
+
+    await store.restore('token-1');
+
+    expect(store.status).toBe('matched');
+    expect(store.roomId).toBe('room-9');
+    expect(store.matchId).toBe('match-9');
+  });
 });

@@ -174,7 +174,7 @@ MySQL 最少包含以下实体：
 Redis 使用固定 key 前缀，便于清理和扩展：
 
 ```text
-link-duel:matchmaking:queue
+link-duel:matchmaking:waiting
 link-duel:room:{roomId}
 link-duel:match:{matchId}:state
 link-duel:presence:{userId}

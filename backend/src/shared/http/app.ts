@@ -14,6 +14,7 @@ export type AppDependencies = {
   matchmaking?: Pick<MatchmakingService, 'join' | 'leave' | 'status'>;
   rooms?: Pick<RoomService, 'getState'>;
   leaderboard?: LeaderboardRepository;
+  health?: () => Promise<void>;
 };
 
 export function createApp(dependencies: AppDependencies): Express {
@@ -31,8 +32,13 @@ export function createApp(dependencies: AppDependencies): Express {
     next();
   });
   app.use(express.json());
-  app.get('/health', (_request, response) => {
-    response.status(200).json({ status: 'ok' });
+  app.get('/health', async (_request, response) => {
+    try {
+      await dependencies.health?.();
+      response.status(200).json({ status: 'ok' });
+    } catch {
+      response.status(503).json({ status: 'error' });
+    }
   });
   app.post('/api/v1/auth/login', (request, response, next) => authController.login(request, response, next));
   app.post('/api/v1/auth/register', (request, response, next) => authController.register(request, response, next));
@@ -94,7 +100,13 @@ export function createApp(dependencies: AppDependencies): Express {
   }
   app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
     if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
-      const status = error.code === 'ROOM_FORBIDDEN' ? 403 : error.code === 'AUTH_INVALID_CREDENTIALS' ? 401 : 400;
+      const status = error.code === 'ROOM_FORBIDDEN'
+        ? 403
+        : error.code === 'AUTH_INVALID_CREDENTIALS'
+          ? 401
+          : error.code === 'MATCHMAKING_BUSY'
+            ? 503
+            : 400;
       response.status(status).json(failure(error.code, error.message));
       return;
     }

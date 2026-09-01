@@ -24,6 +24,14 @@ describe('game store', () => {
 
     expect(store.selected).toEqual({ row: 0, column: 0 });
     expect(store.board).toEqual(state.board);
+    expect(store.status).toBe('PLAYING');
+  });
+
+  it('keeps the server-provided game status instead of inferring it from the board', () => {
+    const store = useGameStore();
+    store.applyState({ ...state, status: 'READY' }, 'user-1');
+
+    expect(store.status).toBe('READY');
   });
 
   it('uses an accepted server state as the source of truth', () => {
@@ -57,6 +65,15 @@ describe('game store', () => {
     expect(store.board?.cells).toEqual([['A', null], [null, null]]);
     expect(store.opponentScore).toBe(1);
     expect(store.remainingCells).toBe(1);
+    expect(store.opponentConnected).toBe(true);
+  });
+
+  it('tracks the opponent presence event', () => {
+    const store = useGameStore();
+    store.applyState(state, 'user-1');
+    store.applyPresence('user-2', 'disconnected', 'user-1');
+
+    expect(store.opponentConnected).toBe(false);
   });
 
   it('clears a rejected selection and exposes the server error', () => {
@@ -94,5 +111,33 @@ describe('game store', () => {
       scores: { 'user-1': 1, 'user-2': 0 },
       reason: 'BOARD_CLEARED',
     });
+    expect(store.status).toBe('FINISHED');
+  });
+
+  it('restores a persisted settlement result from the final game state', () => {
+    const store = useGameStore();
+    const settlement = {
+      matchId: 'match-1',
+      winnerId: 'user-1',
+      scores: { 'user-1': 1, 'user-2': 0 },
+      reason: 'BOARD_CLEARED' as const,
+    };
+
+    store.applyState({ ...state, status: 'FINISHED', settlement }, 'user-2');
+
+    expect(store.result).toEqual(settlement);
+    expect(store.status).toBe('FINISHED');
+  });
+
+  it('marks a disconnect timeout settlement as aborted', () => {
+    const store = useGameStore();
+    store.applyEnded({
+      matchId: 'match-1',
+      winnerId: 'user-2',
+      scores: { 'user-1': 1, 'user-2': 2 },
+      reason: 'DISCONNECT_TIMEOUT',
+    }, 'user-1');
+
+    expect(store.status).toBe('ABORTED');
   });
 });

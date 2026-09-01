@@ -15,4 +15,15 @@ export class RedisRoomRepository implements RoomRepository {
     const value = await this.redis.get(keyFor(roomId));
     return value ? JSON.parse(value) as Room : null;
   }
+
+  async delete(roomId: string): Promise<void> {
+    await this.redis.del(keyFor(roomId));
+  }
+
+  async updateStatus(roomId: string, status: Room['status']): Promise<void> {
+    const room = await this.findById(roomId);
+    if (room) {
+      await this.redis.set(keyFor(roomId), JSON.stringify({ ...room, status }), 'EX', 60 * 60);
+    }
+  }
 }

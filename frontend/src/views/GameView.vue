@@ -8,7 +8,8 @@ import ResultPanel from '../components/ResultPanel.vue';
 import { createGameSocket } from '../realtime/socket-client.js';
 import { useGameStore } from '../stores/game-store.js';
 import type { GameState, Position } from '../types/game.js';
-import type { SettlementResult } from '../types/api.js';
+import { getLeaderboard } from '../api/game-api.js';
+import type { LeaderboardEntry, SettlementResult } from '../types/api.js';
 
 const props = defineProps<{
   token: string;
@@ -27,36 +28,80 @@ type ErrorPayload = { code: string; message: string };
 const game = useGameStore();
 const socket = ref<Socket | null>(null);
 const lastAction = ref('等待双方准备…');
-const gameStatus = computed(() => game.result ? 'FINISHED' : game.board ? gameStatusFromBoard(game) : 'READY');
+const gameStatus = computed(() => game.status);
+const leaderboard = ref<LeaderboardEntry[]>([]);
+const leaderboardError = ref('');
+const highlighted = ref<Position[]>([]);
+let highlightTimer: number | undefined;
 
-function gameStatusFromBoard(store: typeof game): GameState['status'] {
-  return store.remainingCells === 0 ? 'FINISHED' : 'PLAYING';
+function showMove(move: { first: Position; second: Position }): void {
+  highlighted.value = [move.first, move.second];
+  if (highlightTimer !== undefined) {
+    window.clearTimeout(highlightTimer);
+  }
+  highlightTimer = window.setTimeout(() => {
+    highlighted.value = [];
+    highlightTimer = undefined;
+  }, 650);
+}
+
+function loadLeaderboard(): void {
+  leaderboardError.value = '';
+  void getLeaderboard()
+    .then((entries) => { leaderboard.value = entries; })
+    .catch(() => { leaderboardError.value = '排行榜暂时无法加载'; });
 }
 
 function connect(): void {
   const client = createGameSocket(props.token);
   socket.value = client;
+  let hasConnected = false;
   client.on('connect', () => {
     game.setConnectionState('connected');
-    client.emit('room:ready', { roomId: props.roomId });
+    if (hasConnected) {
+      client.emit('game:resync', { roomId: props.roomId });
+    } else {
+      client.emit('room:ready', { roomId: props.roomId });
+      hasConnected = true;
+    }
   });
   client.on('disconnect', () => game.setConnectionState('disconnected'));
-  client.on('game:state', (payload: StatePayload) => game.applyState(payload.state, props.userId));
-  client.on('game:move-accepted', (payload: { move: { turns: number }; stateSummary: Summary }) => {
+  client.on('game:state', (payload: StatePayload) => {
+    game.applyState(payload.state, props.userId);
+    if (payload.state.settlement) {
+      loadLeaderboard();
+    }
+  });
+  client.on('game:move-accepted', (payload: { move: { first: Position; second: Position; turns: number }; stateSummary: Summary }) => {
+    showMove(payload.move);
     game.applySummary(payload.stateSummary, props.userId);
     lastAction.value = `你完成了一次消除，路径 ${payload.move.turns} 转`;
   });
-  client.on('game:opponent-move', (payload: { stateSummary: Summary }) => {
+  client.on('game:opponent-move', (payload: { move: { first: Position; second: Position; turns: number }; stateSummary: Summary }) => {
+    showMove(payload.move);
     game.applySummary(payload.stateSummary, props.userId);
     lastAction.value = '对手刚刚完成了一次消除';
   });
+  client.on('presence:changed', (payload: { playerId: string; status: 'connected' | 'disconnected' }) => {
+    game.applyPresence(payload.playerId, payload.status, props.userId);
+    if (payload.playerId !== props.userId) {
+      lastAction.value = payload.status === 'connected' ? '对手已重新连接' : '对手已断线，等待重连…';
+    }
+  });
   client.on('game:move-rejected', (payload: ErrorPayload) => game.applyRejected(payload.code, payload.message));
-  client.on('game:ended', (payload: { result: SettlementResult }) => game.applyEnded(payload.result, props.userId));
+  client.on('game:ended', (payload: { result: SettlementResult }) => {
+    game.applyEnded(payload.result, props.userId);
+    loadLeaderboard();
+  });
 }
 
 function select(position: Position): void {
   if (!socket.value || game.connectionState !== 'connected') {
     game.setError('当前未连接到对局服务器');
+    return;
+  }
+  if (game.status !== 'PLAYING') {
+    game.setError('对局尚未开始或已经结束');
     return;
   }
   game.select(position);
@@ -69,6 +114,9 @@ function resync(): void {
 
 onMounted(connect);
 onBeforeUnmount(() => {
+  if (highlightTimer !== undefined) {
+    window.clearTimeout(highlightTimer);
+  }
   socket.value?.disconnect();
   socket.value = null;
 });
@@ -93,11 +141,22 @@ onBeforeUnmount(() => {
           <span>{{ lastAction }}</span>
           <button class="ghost-button" type="button" @click="resync">同步状态</button>
         </div>
-        <GameBoard v-if="game.board" :board="game.board" :selected="game.selected" @select="select" />
+        <GameBoard
+          v-if="game.board"
+          :board="game.board"
+          :selected="game.selected"
+          :disabled="game.status !== 'PLAYING'"
+          :highlighted="highlighted"
+          @select="select"
+        />
         <p v-else class="muted loading-copy">正在加载共享棋盘…</p>
         <p v-if="game.errorMessage" class="error-text">{{ game.errorMessage }}</p>
       </div>
-      <OpponentProgress :remaining-cells="game.remainingCells" :score="game.opponentScore" />
+      <OpponentProgress
+        :remaining-cells="game.remainingCells"
+        :score="game.opponentScore"
+        :connected="game.opponentConnected"
+      />
     </div>
     <ResultPanel
       v-if="gameStatus === 'FINISHED' || gameStatus === 'ABORTED'"
@@ -106,6 +165,8 @@ onBeforeUnmount(() => {
       :status="gameStatus"
       :user-id="userId"
       :winner-id="game.result?.winnerId ?? null"
+      :leaderboard="leaderboard"
+      :leaderboard-error="leaderboardError"
     />
   </section>
 </template>

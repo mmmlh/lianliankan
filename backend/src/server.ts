@@ -11,6 +11,7 @@ import { RedisGameStateStore } from './infrastructure/repositories/redis-game-st
 import { RedisLeaderboardRepository } from './infrastructure/repositories/redis-leaderboard-repository.js';
 import { RedisMatchmakingQueue } from './infrastructure/repositories/redis-matchmaking-queue.js';
 import { RedisMatchmakingResultStore } from './infrastructure/repositories/redis-matchmaking-result-store.js';
+import { RedisMatchLock } from './infrastructure/repositories/redis-match-lock.js';
 import { RedisRoomRepository } from './infrastructure/repositories/redis-room-repository.js';
 import { createSocketServer } from './infrastructure/socket/socket-server.js';
 import { AuthService } from './modules/auth/app/auth-service.js';
@@ -35,10 +36,13 @@ const states = new RedisGameStateStore(redis);
 const leaderboard = new RedisLeaderboardRepository(redis);
 const queue = new RedisMatchmakingQueue(redis);
 const matchmakingResults = new RedisMatchmakingResultStore(redis);
+const matchLock = new RedisMatchLock(redis);
+const matchmakingJoinLock = new RedisMatchLock(redis, 30_000, 'link-duel:matchmaking:user', 'MATCHMAKING_BUSY');
 const auth = new AuthService(users, createTokenSigner(env.jwtSecret));
 const matchmaking = new MatchmakingService({
   queue,
   results: matchmakingResults,
+  joinLock: matchmakingJoinLock,
   matches,
   rooms,
   states,
@@ -46,17 +50,21 @@ const matchmaking = new MatchmakingService({
   nextId: randomUUID,
   now: () => new Date(),
 });
-const game = new GameSessionService({ rooms, states, now: () => new Date() });
-const settlement = new SettlementService({ matches, states, leaderboard });
+const game = new GameSessionService({ rooms, states, matches, lock: matchLock, now: () => new Date() });
+const settlement = new SettlementService({ matches, rooms, states, leaderboard, results: matchmakingResults });
 const app = createApp({
   auth,
   verifyToken: (token) => verifyToken(env.jwtSecret, token),
   matchmaking,
   rooms: roomService,
   leaderboard,
+  health: async () => {
+    await prisma.$queryRaw`SELECT 1`;
+    await redis.ping();
+  },
 });
 const httpServer = createServer(app);
-createSocketServer(httpServer, {
+const socketServer = createSocketServer(httpServer, {
   game,
   settlement,
   verifyToken: (token) => verifyToken(env.jwtSecret, String(token)).sub,
@@ -67,7 +75,7 @@ httpServer.listen(env.backendPort, () => {
 });
 
 async function shutdown(): Promise<void> {
-  httpServer.close();
+  socketServer.close();
   await redis.quit();
   await prisma.$disconnect();
 }

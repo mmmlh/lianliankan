@@ -9,16 +9,25 @@ export const useGameStore = defineStore('game', () => {
   const ownScore = ref(0);
   const opponentScore = ref(0);
   const remainingCells = ref(0);
+  const opponentConnected = ref(false);
+  const status = ref<GameState['status']>('WAITING');
   const result = ref<SettlementResult | null>(null);
   const connectionState = ref<'connected' | 'disconnected'>('disconnected');
   const errorMessage = ref('');
 
   function applyState(state: GameState, userId: string): void {
     board.value = state.board;
+    status.value = state.status;
+    if (state.status === 'FINISHED' || state.status === 'ABORTED') {
+      result.value = state.settlement ?? null;
+    } else {
+      result.value = null;
+    }
     selected.value = state.players[userId]?.selected ?? null;
     ownScore.value = state.players[userId]?.score ?? 0;
     const opponent = Object.values(state.players).find((player) => player.userId !== userId);
     opponentScore.value = opponent?.score ?? 0;
+    opponentConnected.value = opponent?.connected ?? false;
     remainingCells.value = state.board.cells.flat().filter((cell) => cell !== null).length;
     errorMessage.value = '';
   }
@@ -42,6 +51,7 @@ export const useGameStore = defineStore('game', () => {
 
   function applyEnded(settlement: SettlementResult, userId?: string): void {
     result.value = settlement;
+    status.value = settlement.reason === 'DISCONNECT_TIMEOUT' ? 'ABORTED' : 'FINISHED';
     if (userId) {
       ownScore.value = settlement.scores[userId] ?? ownScore.value;
       const opponent = Object.entries(settlement.scores).find(([playerId]) => playerId !== userId);
@@ -56,12 +66,20 @@ export const useGameStore = defineStore('game', () => {
     remainingCells.value = summary.remainingCells;
   }
 
+  function applyPresence(playerId: string, connection: 'connected' | 'disconnected', userId: string): void {
+    if (playerId !== userId) {
+      opponentConnected.value = connection === 'connected';
+    }
+  }
+
   return {
     board,
     selected,
     ownScore,
     opponentScore,
     remainingCells,
+    opponentConnected,
+    status,
     result,
     connectionState,
     errorMessage,
@@ -72,5 +90,6 @@ export const useGameStore = defineStore('game', () => {
     applyRejected,
     applyEnded,
     applySummary,
+    applyPresence,
   };
 });

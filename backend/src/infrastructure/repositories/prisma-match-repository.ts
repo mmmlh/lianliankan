@@ -26,7 +26,7 @@ function toMatch(match: {
 export class PrismaMatchRepository implements MatchRepository {
   public constructor(private readonly prisma: PrismaClient) {}
 
-  async create(match: Match): Promise<void> {
+  async create(match: Match, playerIds: string[]): Promise<void> {
     await this.prisma.match.create({
       data: {
         id: match.id,
@@ -36,6 +36,9 @@ export class PrismaMatchRepository implements MatchRepository {
         finishedAt: match.finishedAt,
         winnerId: match.winnerId,
         settlementVersion: match.settlementVersion,
+        matchPlayers: {
+          create: playerIds.map((userId) => ({ userId })),
+        },
       },
     });
   }
@@ -45,23 +48,33 @@ export class PrismaMatchRepository implements MatchRepository {
     return match ? toMatch(match) : null;
   }
 
+  async delete(matchId: string): Promise<void> {
+    await this.prisma.match.delete({ where: { id: matchId } });
+  }
+
+  async startOnce(matchId: string, startedAt: Date): Promise<boolean> {
+    const updated = await this.prisma.match.updateMany({
+      where: { id: matchId, status: 'READY' },
+      data: { status: 'PLAYING', startedAt },
+    });
+    return updated.count === 1;
+  }
+
   async finishOnce(matchId: string, result: SettlementResult): Promise<boolean> {
     return this.prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
-      const match = await transaction.match.findUnique({ where: { id: matchId } });
-      if (!match || match.status !== 'PLAYING') {
-        return false;
-      }
-
-      await transaction.match.update({
-        where: { id: matchId },
+      const updated = await transaction.match.updateMany({
+        where: { id: matchId, status: 'PLAYING' },
         data: {
-          status: 'FINISHED',
+          status: result.reason === 'DISCONNECT_TIMEOUT' ? 'ABORTED' : 'FINISHED',
           finishedAt: new Date(),
           winnerId: result.winnerId,
           settlementReason: result.reason,
           settlementVersion: { increment: 1 },
         },
       });
+      if (updated.count !== 1) {
+        return false;
+      }
 
       for (const [userId, score] of Object.entries(result.scores)) {
         await transaction.matchPlayer.update({

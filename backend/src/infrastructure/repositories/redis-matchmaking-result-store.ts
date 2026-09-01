@@ -17,4 +17,8 @@ export class RedisMatchmakingResultStore implements MatchmakingResultStore {
     const value = await this.redis.get(`${keyPrefix}${userId}`);
     return value ? (JSON.parse(value) as MatchmakingResult) : null;
   }
+
+  async deleteForUser(userId: string): Promise<void> {
+    await this.redis.del(`${keyPrefix}${userId}`);
+  }
 }

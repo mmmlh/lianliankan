@@ -8,9 +8,13 @@ class Rooms implements RoomRepository {
 
   async create(): Promise<void> {}
 
+  async delete(): Promise<void> {}
+
   async findById(roomId: string): Promise<Room | null> {
     return roomId === this.room.id ? this.room : null;
   }
+
+  async updateStatus(): Promise<void> {}
 }
 
 describe('RoomService.getState', () => {

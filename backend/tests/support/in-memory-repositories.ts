@@ -30,14 +30,21 @@ export class InMemoryUserRepository implements UserRepository {
 export class InMemoryMatchRepository implements MatchRepository {
   private readonly matches = new Map<string, Match>();
   private readonly settlements = new Map<string, SettlementResult>();
+  readonly createdPlayerIds = new Map<string, string[]>();
 
-  async create(match: Match): Promise<void> {
+  async create(match: Match, playerIds: string[] = []): Promise<void> {
     this.matches.set(match.id, { ...match });
+    this.createdPlayerIds.set(match.id, [...playerIds]);
   }
 
   async findById(matchId: string): Promise<Match | null> {
     const match = this.matches.get(matchId);
     return match ? { ...match } : null;
+  }
+
+  async delete(matchId: string): Promise<void> {
+    this.matches.delete(matchId);
+    this.createdPlayerIds.delete(matchId);
   }
 
   async finishOnce(matchId: string, result: SettlementResult): Promise<boolean> {
@@ -51,11 +58,20 @@ export class InMemoryMatchRepository implements MatchRepository {
     this.settlements.set(matchId, { ...result, scores: { ...result.scores } });
     this.matches.set(matchId, {
       ...match,
-      status: 'FINISHED',
+      status: result.reason === 'DISCONNECT_TIMEOUT' ? 'ABORTED' : 'FINISHED',
       finishedAt: new Date(),
       winnerId: result.winnerId,
       settlementVersion: match.settlementVersion + 1,
     });
+    return true;
+  }
+
+  async startOnce(matchId: string, startedAt: Date): Promise<boolean> {
+    const match = this.matches.get(matchId);
+    if (!match || match.status !== 'READY') {
+      return false;
+    }
+    this.matches.set(matchId, { ...match, status: 'PLAYING', startedAt });
     return true;
   }
 }
@@ -86,9 +102,19 @@ export class InMemoryGameStateStore implements GameStateStore {
 
 export class InMemoryLeaderboardRepository implements LeaderboardRepository {
   private readonly scores = new Map<string, number>();
+  private readonly settledScores = new Set<string>();
 
   async addScore(userId: string, score: number): Promise<void> {
     this.scores.set(userId, (this.scores.get(userId) ?? 0) + score);
+  }
+
+  async addScoreOnce(matchId: string, userId: string, score: number): Promise<void> {
+    const key = `${matchId}:${userId}`;
+    if (this.settledScores.has(key)) {
+      return;
+    }
+    this.settledScores.add(key);
+    await this.addScore(userId, score);
   }
 
   async top(limit: number): Promise<LeaderboardEntry[]> {
