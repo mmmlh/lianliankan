@@ -19,15 +19,46 @@ export class SettlementService {
 
   async finish(matchId: string, reason: FinishReason): Promise<SettlementResult> {
     const state = await this.dependencies.states.get(matchId);
-    const match = await this.dependencies.matches.findById(matchId);
+    let match = await this.dependencies.matches.findById(matchId);
     if (!state || !match) {
       throw new Error('Match does not exist');
     }
 
-    const result = calculateSettlement(state, reason);
-    const applied = await this.dependencies.matches.finishOnce(matchId, result);
+    let result: SettlementResult | undefined;
+    let applied = false;
+    if (match.status === 'PLAYING') {
+      result = calculateSettlement(state, reason);
+      applied = await this.dependencies.matches.finishOnce(matchId, result);
+      if (!applied) {
+        match = await this.dependencies.matches.findById(matchId);
+        if (!match) {
+          throw new Error('Match does not exist');
+        }
+      }
+    }
+
+    if (!applied && (match.status === 'FINISHED' || match.status === 'ABORTED')) {
+      const persistedReason = match.settlementReason ?? state.settlement?.reason ?? reason;
+      result = {
+        matchId,
+        winnerId: match.winnerId ?? state.settlement?.winnerId ?? null,
+        scores: state.settlement?.scores ?? Object.fromEntries(
+          Object.values(state.players).map((player) => [player.userId, player.score]),
+        ),
+        reason: persistedReason,
+      };
+    } else if (!result) {
+      result = calculateSettlement(state, reason);
+    }
+
+    if (!result) {
+      throw new Error('Unable to calculate settlement');
+    }
+
     const shouldFinalize = applied || match.status === 'FINISHED' || match.status === 'ABORTED';
-    const finalStatus = match.status === 'ABORTED' || reason === 'DISCONNECT_TIMEOUT' ? 'ABORTED' : 'FINISHED';
+    const finalStatus = applied
+      ? (result.reason === 'DISCONNECT_TIMEOUT' ? 'ABORTED' : 'FINISHED')
+      : match.status;
     if (shouldFinalize) {
       for (const [userId, score] of Object.entries(result.scores)) {
         const bonus = result.winnerId === userId ? 3 : 0;

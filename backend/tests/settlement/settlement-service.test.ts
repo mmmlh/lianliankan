@@ -170,4 +170,32 @@ describe('SettlementService.finish', () => {
 
     expect(roomStatuses).toEqual(['ABORTED', 'ABORTED']);
   });
+
+  it('replays the original settlement without changing persistent state on conflicting retries', async () => {
+    const { service, states } = await createService(baseState);
+
+    await service.finish('match-1', 'BOARD_CLEARED');
+    await expect(service.finish('match-1', 'DISCONNECT_TIMEOUT')).resolves.toMatchObject({
+      reason: 'BOARD_CLEARED',
+    });
+
+    await expect(states.get('match-1')).resolves.toMatchObject({
+      status: 'FINISHED',
+      settlement: { reason: 'BOARD_CLEARED' },
+    });
+  });
+
+  it('does not turn an aborted settlement into a finished state on a conflicting retry', async () => {
+    const { service, states } = await createService(baseState);
+
+    await service.finish('match-1', 'DISCONNECT_TIMEOUT');
+    await expect(service.finish('match-1', 'BOARD_CLEARED')).resolves.toMatchObject({
+      reason: 'DISCONNECT_TIMEOUT',
+    });
+
+    await expect(states.get('match-1')).resolves.toMatchObject({
+      status: 'ABORTED',
+      settlement: { reason: 'DISCONNECT_TIMEOUT' },
+    });
+  });
 });

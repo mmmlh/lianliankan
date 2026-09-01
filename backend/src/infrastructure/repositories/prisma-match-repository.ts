@@ -10,6 +10,7 @@ function toMatch(match: {
   startedAt: Date | null;
   finishedAt: Date | null;
   winnerId: string | null;
+  settlementReason: string | null;
   settlementVersion: number;
 }): Match {
   return {
@@ -19,6 +20,7 @@ function toMatch(match: {
     startedAt: match.startedAt,
     finishedAt: match.finishedAt,
     winnerId: match.winnerId,
+    settlementReason: match.settlementReason as Match['settlementReason'],
     settlementVersion: match.settlementVersion,
   };
 }
